@@ -1015,7 +1015,7 @@ namespace QingmingTransitionDemo.EditorTools
 
             var velocity = ps.velocityOverLifetime;
             velocity.enabled = true;
-            velocity.space = ParticleSystemSpace.World;
+            velocity.space = ParticleSystemSimulationSpace.World;
             velocity.x = 0.12f;
             velocity.y = 0.05f;
             velocity.z = 0.18f;
