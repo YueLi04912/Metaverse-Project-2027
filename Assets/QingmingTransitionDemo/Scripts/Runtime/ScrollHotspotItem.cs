@@ -13,6 +13,8 @@ namespace QingmingTransitionDemo
     {
         private const float MaxFrameDt = 1f / 30f;
         private static readonly int RevealProgressId = Shader.PropertyToID("_RevealProgress");
+        private static readonly int PatchScrollUVRectId = Shader.PropertyToID("_PatchScrollUVRect");
+        private static readonly int ScrollAspectId = Shader.PropertyToID("_ScrollAspect");
 
         [Header("热点信息")]
         [SerializeField] private string hotspotId = "Hotspot_Boat";
@@ -35,6 +37,7 @@ namespace QingmingTransitionDemo
         [SerializeField] private UnityEngine.UI.Image peacefulLayerImage;
         [SerializeField] private Material rippleMaterialTemplate;
         [SerializeField] private RectTransform markerOverlayRoot;
+        [SerializeField] private CanvasGroup markerCanvasGroup;
         [SerializeField] private UnityEngine.UI.Button hotspotButton;
         [SerializeField] private UnityEngine.UI.Image glowImage;
         [SerializeField] private GameObject sealBadgeRoot;
@@ -153,6 +156,19 @@ namespace QingmingTransitionDemo
             }
         }
 
+        public void SetMarkerAlpha(float alpha)
+        {
+            if (markerCanvasGroup != null)
+            {
+                markerCanvasGroup.alpha = Mathf.Clamp01(alpha);
+                markerCanvasGroup.blocksRaycasts = alpha > 0.25f;
+            }
+            else if (markerOverlayRoot != null)
+            {
+                markerOverlayRoot.gameObject.SetActive(alpha > 0.05f);
+            }
+        }
+
         public void UpdateMarkerScaleForZoom(float contentScale)
         {
             if (markerOverlayRoot == null)
@@ -201,6 +217,22 @@ namespace QingmingTransitionDemo
             {
                 peacefulLayerImage.material = runtimeRippleMat;
                 runtimeRippleMat.SetFloat(RevealProgressId, 0f);
+                RectTransform patchRT = peacefulLayerImage.rectTransform;
+                float patchW = patchRT != null ? patchRT.rect.width : 340f;
+                float patchH = patchRT != null ? patchRT.rect.height : 340f;
+                float scrollW = 4320f;
+                float scrollH = 1080f;
+                if (transform.parent is RectTransform contentRT && contentRT.rect.width > 10f && contentRT.rect.height > 10f)
+                {
+                    scrollW = contentRT.rect.width;
+                    scrollH = contentRT.rect.height;
+                }
+                runtimeRippleMat.SetVector(PatchScrollUVRectId, new Vector4(
+                    normalizedScrollUV.x,
+                    normalizedScrollUV.y,
+                    patchW / Mathf.Max(scrollW, 1f),
+                    patchH / Mathf.Max(scrollH, 1f)));
+                runtimeRippleMat.SetFloat(ScrollAspectId, scrollW / Mathf.Max(scrollH, 1f));
             }
         }
 

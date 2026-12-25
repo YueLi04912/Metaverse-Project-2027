@@ -106,6 +106,23 @@ namespace QingmingTransitionDemo.EditorTools
                     m.SetFloat("_SilkAnisotropy", 0.16f);
                 });
 
+            Material portalDissolveMat = CreateOrUpdateMaterial(
+                GeneratedFolder + "/Mat_UI_InkPortalDissolve.mat",
+                "UI/InkPortalDissolve",
+                m =>
+                {
+                    m.SetVector("_SliceUVTransform", new Vector4(1f, 1f, 0f, 0f));
+                    m.SetFloat("_ScrollAspect", ScrollWidth / ScrollHeight);
+                    m.SetFloat("_PortalProgress", 0f);
+                    m.SetVector("_PortalOriginUV", new Vector4(0.55f, 0.5f, 0f, 0f));
+                    m.SetFloat("_PortalMaxRadius", 1.2f);
+                    m.SetFloat("_DiveWarp", 0f);
+                    m.SetColor("_InkRimColor", HexColor("#2E2721"));
+                    m.SetColor("_TeaHaloColor", HexColor("#C2AB80"));
+                    m.SetFloat("_NoiseScale", 9.0f);
+                    m.SetFloat("_RimSoftness", 0.11f);
+                });
+
             Material rippleMat = CreateOrUpdateMaterial(
                 GeneratedFolder + "/Mat_UI_RippleLayerSwap.mat",
                 "UI/RippleLayerSwap",
@@ -162,9 +179,9 @@ namespace QingmingTransitionDemo.EditorTools
             if (config.custom3DWorldPrefab != null)
             {
                 PrefabUtility.InstantiatePrefab(config.custom3DWorldPrefab, worldRoot.transform);
-                npcBoat = CreateMarker(worldRoot.transform, "NPC_BoatCaptain", new Vector3(11.4f, BankTopY, 8.8f));
-                npcBridge = CreateMarker(worldRoot.transform, "NPC_SedanLeader", new Vector3(-0.3f, BridgeRise + BankTopY, 0.0f));
-                npcSlope = CreateMarker(worldRoot.transform, "NPC_CartDriver", new Vector3(-6.2f, BridgeDeckY(-6.2f), 0.2f));
+                npcBoat = CreateMarker(worldRoot.transform, "NPC_BoatCaptain", new Vector3(10.2f, BankTopY, -8.2f));
+                npcBridge = CreateMarker(worldRoot.transform, "NPC_SedanLeader", new Vector3(-0.2f, BridgeRise + BankTopY, 0.35f));
+                npcSlope = CreateMarker(worldRoot.transform, "NPC_CartDriver", new Vector3(-5.8f, BridgeDeckY(-5.8f), 0.25f));
             }
             else
             {
@@ -175,18 +192,18 @@ namespace QingmingTransitionDemo.EditorTools
                 BuildDiegeticCrowdStallsAndBounds(worldRoot.transform, mats);
             }
 
-            // Spawn & Look Targets (ample clear space behind each spawn for the 0.8m arrival pull-back)
+            // Spawn & Look Targets (Match-Cut South-to-North +Z framing so -X=Left, 0=Center, +X=Right matches 2D scroll!)
             Transform spawnsRoot = new GameObject("SpawnPoints").transform;
             spawnsRoot.SetParent(worldRoot.transform, false);
 
-            Transform spawnBoat = CreateMarker(spawnsRoot, "Spawn_Boat", new Vector3(12.6f, BankTopY, 12.2f));
-            Transform lookBoat = CreateMarker(spawnsRoot, "Look_Boat", new Vector3(5.8f, 2.35f, 8.0f));
+            Transform spawnBoat = CreateMarker(spawnsRoot, "Spawn_Boat", new Vector3(9.8f, BankTopY, -12.2f));
+            Transform lookBoat = CreateMarker(spawnsRoot, "Look_Boat", new Vector3(3.4f, 2.35f, -3.4f));
 
-            Transform spawnBridge = CreateMarker(spawnsRoot, "Spawn_BridgeTop", new Vector3(4.2f, BridgeDeckY(4.2f), 0.0f));
-            Transform lookBridge = CreateMarker(spawnsRoot, "Look_BridgeTop", new Vector3(-0.4f, BridgeRise + BankTopY + 1.15f, 0.0f));
+            Transform spawnBridge = CreateMarker(spawnsRoot, "Spawn_BridgeTop", new Vector3(-3.8f, BridgeDeckY(-3.8f), -1.65f));
+            Transform lookBridge = CreateMarker(spawnsRoot, "Look_BridgeTop", new Vector3(0.0f, BridgeRise + BankTopY + 1.05f, 0.35f));
 
-            Transform spawnSlope = CreateMarker(spawnsRoot, "Spawn_SlopeCart", new Vector3(-12.2f, BankTopY, 0.6f));
-            Transform lookSlope = CreateMarker(spawnsRoot, "Look_SlopeCart", new Vector3(-5.8f, BridgeDeckY(-5.8f) + 1.0f, -0.2f));
+            Transform spawnSlope = CreateMarker(spawnsRoot, "Spawn_SlopeCart", new Vector3(-11.2f, BankTopY, -3.1f));
+            Transform lookSlope = CreateMarker(spawnsRoot, "Look_SlopeCart", new Vector3(-5.6f, BridgeDeckY(-5.6f) + 0.95f, 0.25f));
 
             // Player Rig
             GameObject playerRig = new GameObject("PlayerRig");
@@ -291,6 +308,7 @@ namespace QingmingTransitionDemo.EditorTools
 
             UnityEngine.UI.Image scrollImage = contentGO.AddComponent<UnityEngine.UI.Image>();
             scrollImage.sprite = config.scrollFullSprite;
+            scrollImage.material = portalDissolveMat;
             scrollImage.preserveAspect = false;
             scrollImage.color = Color.white;
             scrollImage.raycastTarget = true;
@@ -303,6 +321,7 @@ namespace QingmingTransitionDemo.EditorTools
             WireSerialized(mapViewer, so =>
             {
                 SetRef(so, "viewportRect", viewportRT);
+                SetRef(so, "viewportBackdropImage", vpBg);
                 SetRef(so, "contentRect", contentRT);
                 SetRef(so, "scrollMapImage", scrollImage);
                 SetRef(so, "slicesContainer", slicesRT);
@@ -336,8 +355,12 @@ namespace QingmingTransitionDemo.EditorTools
                 ProceduralArtGenerator.SlopeCartUV, config.peacefulSprites[2], config.originalDetailSprites[2],
                 spawnSlope, lookSlope, npcSlope);
 
-            // Classical header plaque (with progress counter & Colophon button) + bottom hint bar
-            BuildScrollFrameUI(scrollCanvas.transform, builtinFont, out UnityEngine.UI.Button openColophonBtn, out UnityEngine.UI.Text scrollStatusText);
+            // Classical header plaque & bottom hint bar wrapped in CanvasGroup so they fade out during Portal dive
+            GameObject chromeGO = new GameObject("ScrollChromeGroup", typeof(RectTransform));
+            chromeGO.transform.SetParent(scrollCanvas.transform, false);
+            StretchFull(chromeGO.GetComponent<RectTransform>());
+            CanvasGroup scrollChromeCG = chromeGO.AddComponent<CanvasGroup>();
+            BuildScrollFrameUI(chromeGO.transform, builtinFont, out UnityEngine.UI.Button openColophonBtn, out UnityEngine.UI.Text scrollStatusText);
 
             // Floating info card
             BuildFloatingInfoCard(
@@ -495,10 +518,12 @@ namespace QingmingTransitionDemo.EditorTools
 
                 SetRef(so, "dialogueAndRefUI", dlgController);
                 SetRef(so, "scrollCanvas", scrollCanvas);
+                SetRef(so, "scrollChromeCanvasGroup", scrollChromeCG);
                 SetRef(so, "hud3DCanvas", hud3DCanvas);
                 SetRef(so, "inkOverlayCanvas", inkOverlayCanvas);
                 SetRef(so, "inkOverlayImage", inkOverlayImage);
                 SetRef(so, "inkMaterialTemplate", inkMat);
+                SetRef(so, "portalDissolveMaterialTemplate", portalDissolveMat);
                 SetRef(so, "silkGrainOverlayImage", silkGrainImage);
                 SetRef(so, "silkMultiplyMaterialTemplate", silkMultiplyMat);
                 SetRef(so, "camera3D", camera3D);
@@ -849,8 +874,8 @@ namespace QingmingTransitionDemo.EditorTools
             CreateBox(root, "WestEmbankment", new Vector3(-9.75f, BankTopY * 0.5f, 0f), new Vector3(0.6f, BankTopY, 140f), Vector3.zero, mats["Stone"], withCollider: true);
             CreateBox(root, "EastEmbankment", new Vector3(9.75f, BankTopY * 0.5f, 0f), new Vector3(0.6f, BankTopY, 140f), Vector3.zero, mats["Stone"], withCollider: true);
 
-            // East quay for Boat_Crisis viewing & NPC_BoatCaptain
-            CreateBox(root, "EastBoatViewingQuay", new Vector3(11.6f, BankTopY * 0.5f, 11.4f), new Vector3(4.6f, BankTopY, 7.6f), Vector3.zero, mats["Stone"], withCollider: true);
+            // South-East quay for Match-Cut Boat_Crisis viewing & NPC_BoatCaptain
+            CreateBox(root, "EastBoatViewingQuay", new Vector3(11.2f, BankTopY * 0.5f, -9.8f), new Vector3(4.8f, BankTopY, 8.4f), Vector3.zero, mats["Stone"], withCollider: true);
         }
 
         private static void BuildRainbowBridge(Transform parent, Dictionary<string, Material> mats)
@@ -1010,11 +1035,11 @@ namespace QingmingTransitionDemo.EditorTools
             Transform vignettes = new GameObject("HotspotVignettes").transform;
             vignettes.SetParent(parent, false);
 
-            // 1. Boat_Crisis + dockside NPC_BoatCaptain
+            // 1. Boat_Crisis (South-East river approaching arch NW, mast leaning up-left toward arch) + dockside NPC_BoatCaptain
             Transform boat = new GameObject("Boat_Crisis").transform;
             boat.SetParent(vignettes, false);
-            boat.position = new Vector3(5.6f, 0.12f, 8.0f);
-            boat.rotation = Quaternion.Euler(0f, 166f, 0f);
+            boat.position = new Vector3(4.8f, 0.12f, -6.8f);
+            boat.rotation = Quaternion.Euler(0f, -24f, 0f);
             CreateBox(boat, "Hull", new Vector3(0f, 0.35f, 0f), new Vector3(2.4f, 0.72f, 7.2f), Vector3.zero, mats["Boat"], withCollider: false);
             CreateBox(boat, "Bow", new Vector3(0f, 0.68f, 3.9f), new Vector3(1.9f, 0.42f, 1.6f), new Vector3(-20f, 0f, 0f), mats["Boat"], withCollider: false);
             CreateBox(boat, "Stern", new Vector3(0f, 0.62f, -3.8f), new Vector3(1.8f, 0.45f, 1.4f), new Vector3(16f, 0f, 0f), mats["Boat"], withCollider: false);
@@ -1023,13 +1048,13 @@ namespace QingmingTransitionDemo.EditorTools
             CreateBox(boat, "Mast_Leaning", new Vector3(0f, 3.35f, 1.45f), new Vector3(0.18f, 5.2f, 0.18f), new Vector3(28f, 0f, 0f), mats["TimberDark"], withCollider: false);
             CreateBox(boat, "Flag_Tip", new Vector3(0f, 5.55f, 2.55f), new Vector3(0.06f, 0.65f, 0.95f), Vector3.zero, mats["Banner"], withCollider: false);
 
-            npcBoat = CreateFigure(vignettes, "NPC_BoatCaptain", new Vector3(10.8f, BankTopY, 9.6f), mats["FigureNpc"]);
-            npcBoat.rotation = Quaternion.Euler(0f, -120f, 0f);
+            npcBoat = CreateFigure(vignettes, "NPC_BoatCaptain", new Vector3(10.2f, BankTopY, -8.2f), mats["FigureNpc"]);
+            npcBoat.rotation = Quaternion.Euler(0f, -72f, 0f);
 
             // 2. Top_Conflict (with colliders so player can't walk through sedan/horse) + NPC_SedanLeader
             Transform conflict = new GameObject("Top_Conflict").transform;
             conflict.SetParent(vignettes, false);
-            conflict.position = new Vector3(-0.3f, BridgeRise + BankTopY, 0.0f);
+            conflict.position = new Vector3(-0.2f, BridgeRise + BankTopY, 0.35f);
             CreateBox(conflict, "SedanBody", new Vector3(-1.35f, 0.85f, 0f), new Vector3(1.05f, 1.25f, 0.95f), Vector3.zero, mats["FigureAccent"], withCollider: true);
             CreateBox(conflict, "SedanRoof", new Vector3(-1.35f, 1.56f, 0f), new Vector3(1.22f, 0.18f, 1.12f), Vector3.zero, mats["Roof"], withCollider: false);
             CreateBox(conflict, "SedanPoles", new Vector3(-1.35f, 0.72f, 0.48f), new Vector3(2.8f, 0.08f, 0.08f), Vector3.zero, mats["TimberDark"], withCollider: false);
@@ -1046,7 +1071,7 @@ namespace QingmingTransitionDemo.EditorTools
             float cartX = -5.8f;
             float cartY = BridgeDeckY(cartX);
             float cartSlopeDeg = BridgeSlopeRad(cartX) * Mathf.Rad2Deg;
-            cart.position = new Vector3(cartX, cartY, -0.2f);
+            cart.position = new Vector3(cartX, cartY, 0.25f);
             cart.rotation = Quaternion.Euler(0f, 0f, cartSlopeDeg);
             CreateBox(cart, "CartBed", new Vector3(0f, 0.72f, 0f), new Vector3(2.2f, 0.28f, 1.35f), Vector3.zero, mats["Cart"], withCollider: true);
             CreateBox(cart, "CargoBundle_1", new Vector3(-0.35f, 1.20f, 0f), new Vector3(1.05f, 0.72f, 1.05f), Vector3.zero, mats["Ground"], withCollider: true);
@@ -1072,18 +1097,18 @@ namespace QingmingTransitionDemo.EditorTools
             Transform root = new GameObject("DiegeticCrowdAndBounds").transform;
             root.SetParent(parent, false);
 
-            // Diegetic market stalls & bystander clusters framing the bridge approaches
+            // Diegetic market stalls & bystander clusters framing the bridge approaches (clear of Spawn_SlopeCart & EastBoatViewingQuay)
             CreateStall(root, "CrowdStall_WN", new Vector3(-11.2f, BankTopY, 4.4f), mats);
-            CreateStall(root, "CrowdStall_WS", new Vector3(-11.2f, BankTopY, -4.4f), mats);
+            CreateStall(root, "CrowdStall_WS", new Vector3(-13.2f, BankTopY, -6.2f), mats);
             CreateStall(root, "CrowdStall_EN", new Vector3(11.4f, BankTopY, 4.6f), mats);
-            CreateStall(root, "CrowdStall_ES", new Vector3(11.4f, BankTopY, -4.6f), mats);
+            CreateStall(root, "CrowdStall_ES", new Vector3(12.2f, BankTopY, -4.4f), mats);
 
             // Stylized bystanders along the embankment edge as natural visual barriers
             float[] bystanderZ = { 6.6f, 7.6f, 14.5f, -6.4f, -7.8f };
             for (int i = 0; i < bystanderZ.Length; i++)
             {
                 CreateFigure(root, $"Bystander_W_{i}", new Vector3(-10.1f, BankTopY, bystanderZ[i]), i % 2 == 0 ? mats["FigureDark"] : mats["FigureAccent"]);
-                CreateFigure(root, $"Bystander_E_{i}", new Vector3(10.1f, BankTopY, -bystanderZ[i]), i % 2 == 0 ? mats["FigureAccent"] : mats["FigureDark"]);
+                CreateFigure(root, $"Bystander_E_{i}", new Vector3(10.1f, BankTopY, bystanderZ[i]), i % 2 == 0 ? mats["FigureAccent"] : mats["FigureDark"]);
             }
 
             // Smooth safety colliders preventing falling off bridge or into river
@@ -1093,7 +1118,12 @@ namespace QingmingTransitionDemo.EditorTools
             CreateInvisibleWall(root, "WestBankWall_N", new Vector3(-9.5f, BankTopY + 1.5f, 18.0f), new Vector3(0.3f, 3.0f, 31.2f));
             CreateInvisibleWall(root, "WestBankWall_S", new Vector3(-9.5f, BankTopY + 1.5f, -18.0f), new Vector3(0.3f, 3.0f, 31.2f));
             CreateInvisibleWall(root, "EastBankWall_N", new Vector3(9.5f, BankTopY + 1.5f, 18.0f), new Vector3(0.3f, 3.0f, 31.2f));
-            CreateInvisibleWall(root, "EastBankWall_S", new Vector3(9.5f, BankTopY + 1.5f, -18.0f), new Vector3(0.3f, 3.0f, 31.2f));
+            // Wrap EastBoatViewingQuay (x in [8.8, 13.6], z in [-14.0, -5.6]) seamlessly so player can stand at Spawn_Boat safely
+            CreateInvisibleWall(root, "EastBankWall_S1", new Vector3(9.5f, BankTopY + 1.5f, -4.0f), new Vector3(0.3f, 3.0f, 3.2f));
+            CreateInvisibleWall(root, "EastQuayGuard_W", new Vector3(8.85f, BankTopY + 1.5f, -9.8f), new Vector3(0.3f, 3.0f, 8.4f));
+            CreateInvisibleWall(root, "EastQuayGuard_N", new Vector3(9.2f, BankTopY + 1.5f, -5.6f), new Vector3(0.9f, 3.0f, 0.3f));
+            CreateInvisibleWall(root, "EastQuayGuard_S", new Vector3(9.2f, BankTopY + 1.5f, -14.0f), new Vector3(0.9f, 3.0f, 0.3f));
+            CreateInvisibleWall(root, "EastBankWall_S2", new Vector3(9.5f, BankTopY + 1.5f, -22.0f), new Vector3(0.3f, 3.0f, 16.0f));
 
             CreateInvisibleWall(root, "Outer_W", new Vector3(-28f, 4f, 0f), new Vector3(0.5f, 8f, 65f));
             CreateInvisibleWall(root, "Outer_E", new Vector3(28f, 4f, 0f), new Vector3(0.5f, 8f, 65f));
@@ -1165,7 +1195,7 @@ namespace QingmingTransitionDemo.EditorTools
             AudioSource bgm = CreateAudioSourceChild(root.transform, "Audio_2D_ScrollBGM", Vector3.zero, spatialBlend: 0f, loop: true);
             AudioSource brush = CreateAudioSourceChild(root.transform, "Audio_2D_BrushDipSFX", Vector3.zero, spatialBlend: 0f, loop: false);
             AudioSource seal = CreateAudioSourceChild(root.transform, "Audio_2D_ResolveSealSFX", Vector3.zero, spatialBlend: 0f, loop: false);
-            AudioSource river = CreateAudioSourceChild(root.transform, "Audio_3D_RiverAmbience", new Vector3(4.5f, 0.4f, 6.0f), spatialBlend: 1f, loop: true);
+            AudioSource river = CreateAudioSourceChild(root.transform, "Audio_3D_RiverAmbience", new Vector3(4.2f, 0.4f, -5.5f), spatialBlend: 1f, loop: true);
             AudioSource crowd = CreateAudioSourceChild(root.transform, "Audio_3D_CrowdAmbience", new Vector3(0.0f, 5.2f, 0.0f), spatialBlend: 1f, loop: true);
 
             river.transform.SetParent(worldParent, true);
@@ -1278,6 +1308,7 @@ namespace QingmingTransitionDemo.EditorTools
             markerRT.anchorMin = new Vector2(0.5f, 0.5f);
             markerRT.anchorMax = new Vector2(0.5f, 0.5f);
             markerRT.sizeDelta = new Vector2(200f, 200f);
+            CanvasGroup markerCG = markerGO.AddComponent<CanvasGroup>();
 
             GameObject btnGO = new GameObject("HotspotButton", typeof(RectTransform));
             btnGO.transform.SetParent(markerRT, false);
@@ -1337,6 +1368,7 @@ namespace QingmingTransitionDemo.EditorTools
                 SetRef(so, "peacefulLayerImage", patchImg);
                 SetRef(so, "rippleMaterialTemplate", rippleMat);
                 SetRef(so, "markerOverlayRoot", markerRT);
+                SetRef(so, "markerCanvasGroup", markerCG);
                 SetRef(so, "hotspotButton", btn);
                 SetRef(so, "glowImage", glowImg);
                 SetRef(so, "sealBadgeRoot", sealGO);

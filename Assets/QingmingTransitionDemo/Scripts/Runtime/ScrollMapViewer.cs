@@ -13,8 +13,21 @@ namespace QingmingTransitionDemo
     {
         private const float MaxFrameDt = 1f / 30f;
 
+        private static readonly int SliceUVTransformId = Shader.PropertyToID("_SliceUVTransform");
+        private static readonly int ScrollAspectId = Shader.PropertyToID("_ScrollAspect");
+        private static readonly int PortalProgressId = Shader.PropertyToID("_PortalProgress");
+        private static readonly int PortalOriginUVId = Shader.PropertyToID("_PortalOriginUV");
+        private static readonly int PortalMaxRadiusId = Shader.PropertyToID("_PortalMaxRadius");
+        private static readonly int DiveWarpId = Shader.PropertyToID("_DiveWarp");
+        private static readonly int RimSoftnessId = Shader.PropertyToID("_RimSoftness");
+
+        private static readonly int GlobalPortalActiveId = Shader.PropertyToID("_QingmingPortalActive");
+        private static readonly int GlobalPortalProgressId = Shader.PropertyToID("_QingmingPortalProgress");
+        private static readonly int GlobalPortalParamsId = Shader.PropertyToID("_QingmingPortalParams");
+
         [Header("视口与内容节点")]
         [SerializeField] private RectTransform viewportRect;
+        [SerializeField] private UnityEngine.UI.Image viewportBackdropImage;
         [SerializeField] private RectTransform contentRect;
         [SerializeField] private UnityEngine.UI.Image scrollMapImage;
         [SerializeField] private RectTransform slicesContainer;
@@ -35,6 +48,10 @@ namespace QingmingTransitionDemo
         private bool hasPendingZoomFocus;
         private IReadOnlyList<ScrollHotspotItem> linkedHotspots;
         private readonly List<UnityEngine.UI.Image> runtimeSliceImages = new List<UnityEngine.UI.Image>();
+        private Material portalTemplateMat;
+        private Material runtimeSinglePortalMat;
+        private readonly List<Material> runtimeSlicePortalMats = new List<Material>();
+        private readonly Vector3[] vpCornersBuffer = new Vector3[4];
 
         public event Action BackgroundClicked;
 
@@ -49,6 +66,143 @@ namespace QingmingTransitionDemo
                 viewportRect = transform as RectTransform;
             }
             ResetViewImmediate();
+        }
+
+        private void OnDestroy()
+        {
+            Shader.SetGlobalFloat(GlobalPortalActiveId, 0f);
+            Shader.SetGlobalFloat(GlobalPortalProgressId, 0f);
+            if (runtimeSinglePortalMat != null) Destroy(runtimeSinglePortalMat);
+            ClearSlicePortalMaterials();
+        }
+
+        public void BindPortalMaterial(Material template)
+        {
+            portalTemplateMat = template;
+            float aspect = (contentRect != null && contentRect.rect.height > 1f)
+                ? contentRect.rect.width / contentRect.rect.height
+                : 4.0f;
+
+            if (scrollMapImage != null)
+            {
+                if (runtimeSinglePortalMat != null) Destroy(runtimeSinglePortalMat);
+                runtimeSinglePortalMat = CreatePortalMatInstance(template);
+                if (runtimeSinglePortalMat != null)
+                {
+                    runtimeSinglePortalMat.SetVector(SliceUVTransformId, new Vector4(1f, 1f, 0f, 0f));
+                    runtimeSinglePortalMat.SetFloat(ScrollAspectId, aspect);
+                    scrollMapImage.material = runtimeSinglePortalMat;
+                }
+            }
+
+            BindPortalMaterialsToCurrentSlices();
+            SetPortalShaderParams(0f, new Vector2(0.55f, 0.5f), 1.2f, 0f, active: false);
+        }
+
+        private Material CreatePortalMatInstance(Material template)
+        {
+            if (template != null) return new Material(template);
+            Shader shader = Shader.Find("UI/InkPortalDissolve");
+            return shader != null ? new Material(shader) : null;
+        }
+
+        private void BindPortalMaterialsToCurrentSlices()
+        {
+            ClearSlicePortalMaterials();
+            if (runtimeSliceImages.Count == 0 || portalTemplateMat == null) return;
+
+            float aspect = (contentRect != null && contentRect.rect.height > 1f)
+                ? contentRect.rect.width / contentRect.rect.height
+                : 4.0f;
+            int count = runtimeSliceImages.Count;
+            for (int i = 0; i < count; i++)
+            {
+                Material mat = CreatePortalMatInstance(portalTemplateMat);
+                if (mat != null)
+                {
+                    mat.SetVector(SliceUVTransformId, new Vector4(1f / count, 1f, (float)i / count, 0f));
+                    mat.SetFloat(ScrollAspectId, aspect);
+                    runtimeSliceImages[i].material = mat;
+                    runtimeSlicePortalMats.Add(mat);
+                }
+            }
+        }
+
+        private void ClearSlicePortalMaterials()
+        {
+            for (int i = 0; i < runtimeSlicePortalMats.Count; i++)
+            {
+                if (runtimeSlicePortalMats[i] != null) Destroy(runtimeSlicePortalMats[i]);
+            }
+            runtimeSlicePortalMats.Clear();
+        }
+
+        public void SetViewportBackdropVisible(bool visible)
+        {
+            if (viewportBackdropImage != null)
+            {
+                viewportBackdropImage.enabled = visible;
+            }
+        }
+
+        public void SetPortalShaderParams(float portalProgress, Vector2 originScrollUV, float maxRadius, float diveWarp, bool active)
+        {
+            float clampedProg = Mathf.Clamp01(portalProgress);
+            float clampedWarp = Mathf.Clamp01(diveWarp);
+            float safeRadius = Mathf.Max(0.05f, maxRadius);
+            float rimSoft = 0.11f;
+
+            Vector4 originVec = new Vector4(originScrollUV.x, originScrollUV.y, 0f, 0f);
+            if (runtimeSinglePortalMat != null)
+            {
+                runtimeSinglePortalMat.SetFloat(PortalProgressId, clampedProg);
+                runtimeSinglePortalMat.SetVector(PortalOriginUVId, originVec);
+                runtimeSinglePortalMat.SetFloat(PortalMaxRadiusId, safeRadius);
+                runtimeSinglePortalMat.SetFloat(DiveWarpId, clampedWarp);
+                rimSoft = runtimeSinglePortalMat.GetFloat(RimSoftnessId);
+            }
+
+            for (int i = 0; i < runtimeSlicePortalMats.Count; i++)
+            {
+                Material m = runtimeSlicePortalMats[i];
+                if (m == null) continue;
+                m.SetFloat(PortalProgressId, clampedProg);
+                m.SetVector(PortalOriginUVId, originVec);
+                m.SetFloat(PortalMaxRadiusId, safeRadius);
+                m.SetFloat(DiveWarpId, clampedWarp);
+            }
+
+            // Sync global uniforms for UI/RippleLayerSwap peaceful patches
+            Shader.SetGlobalFloat(GlobalPortalActiveId, active ? 1f : 0f);
+            Shader.SetGlobalFloat(GlobalPortalProgressId, active ? clampedProg : 0f);
+            Shader.SetGlobalVector(GlobalPortalParamsId, new Vector4(originScrollUV.x, originScrollUV.y, safeRadius, rimSoft));
+        }
+
+        public float ComputeMaxVisibleScrollRadius(Vector2 originScrollUV)
+        {
+            if (viewportRect == null || contentRect == null)
+            {
+                return 1.2f;
+            }
+
+            float cw = Mathf.Max(contentRect.rect.width, 1f);
+            float ch = Mathf.Max(contentRect.rect.height, 1f);
+            float aspect = cw / ch;
+
+            viewportRect.GetWorldCorners(vpCornersBuffer);
+            float maxDist = 0.25f;
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 local = contentRect.InverseTransformPoint(vpCornersBuffer[i]);
+                float u = (local.x / cw) + 0.5f;
+                float v = (local.y / ch) + 0.5f;
+                float dx = (u - originScrollUV.x) * aspect;
+                float dy = v - originScrollUV.y;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                if (d > maxDist) maxDist = d;
+            }
+            // Extra margin for fBm perturbation + rim softness so _PortalProgress == 1 clears 100% of screen
+            return maxDist * 1.32f;
         }
 
         private void Update()
@@ -208,10 +362,13 @@ namespace QingmingTransitionDemo
                 img.raycastTarget = false;
                 runtimeSliceImages.Add(img);
             }
+
+            BindPortalMaterialsToCurrentSlices();
         }
 
         private void ClearRuntimeSlices()
         {
+            ClearSlicePortalMaterials();
             for (int i = 0; i < runtimeSliceImages.Count; i++)
             {
                 if (runtimeSliceImages[i] != null)

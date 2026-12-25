@@ -11,6 +11,8 @@ Shader "UI/RippleLayerSwap"
         _RippleWidth ("Ripple Ring Width", Range(0.02, 0.3)) = 0.10
         _NoiseScale ("Noise Scale", Range(1, 20)) = 7.0
         _Softness ("Edge Softness", Range(0.01, 0.3)) = 0.08
+        _PatchScrollUVRect ("Patch Scroll UV (CenterXY, SizeZW)", Vector) = (0.5, 0.5, 0.08, 0.31)
+        _ScrollAspect ("Scroll Aspect (W/H)", Float) = 4.0
 
         _StencilComp ("Stencil Comparison", Float) = 8
         _Stencil ("Stencil ID", Float) = 0
@@ -84,6 +86,11 @@ Shader "UI/RippleLayerSwap"
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
 
+            // Global portal dissolve uniforms driven by ScrollMapViewer so resolved patches dissolve in sync
+            float _QingmingPortalActive;
+            float _QingmingPortalProgress;
+            float4 _QingmingPortalParams; // xy = originScrollUV, z = maxRadius, w = rimSoftness
+
             CBUFFER_START(UnityPerMaterial)
                 float4 _MainTex_ST;
                 half4 _Color;
@@ -93,6 +100,8 @@ Shader "UI/RippleLayerSwap"
                 float _RippleWidth;
                 float _NoiseScale;
                 float _Softness;
+                float4 _PatchScrollUVRect;
+                float _ScrollAspect;
                 float4 _ClipRect;
             CBUFFER_END
 
@@ -138,6 +147,40 @@ Shader "UI/RippleLayerSwap"
                 return value;
             }
 
+            float PortalHash21(float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
+
+            float PortalValueNoise(float2 p)
+            {
+                float2 i = floor(p);
+                float2 f = frac(p);
+                float2 u = f * f * (3.0 - 2.0 * f);
+                float a = PortalHash21(i);
+                float b = PortalHash21(i + float2(1.0, 0.0));
+                float c = PortalHash21(i + float2(0.0, 1.0));
+                float d = PortalHash21(i + float2(1.0, 1.0));
+                return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+            }
+
+            float PortalFbm4(float2 p)
+            {
+                float value = 0.0;
+                float amplitude = 0.5;
+                float2 shift = float2(17.13, 31.71);
+                float2x2 rot = float2x2(0.80, 0.60, -0.60, 0.80);
+                for (int i = 0; i < 4; i++)
+                {
+                    value += amplitude * PortalValueNoise(p);
+                    p = mul(rot, p) * 2.03 + shift;
+                    amplitude *= 0.5;
+                }
+                return value;
+            }
+
             Varyings vert(Attributes input)
             {
                 Varyings output;
@@ -173,7 +216,6 @@ Shader "UI/RippleLayerSwap"
 
                 half4 texColor = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv) * input.color;
 
-                // Soft ink-wash ripple ring riding the expanding reveal front; fades cleanly by progress = 1
                 float ringFade = sin(progress * 3.14159265) * (1.0 - smoothstep(0.82, 1.0, progress));
                 float ringWidth = max(_RippleWidth, 0.02);
                 float rippleRing = exp(-pow((field - radius) / ringWidth, 2.0)) * ringFade;
@@ -181,6 +223,32 @@ Shader "UI/RippleLayerSwap"
 
                 half3 rgb = lerp(texColor.rgb, _RippleColor.rgb, saturate(ringAlpha));
                 half alpha = saturate(max(texColor.a * revealMask, ringAlpha * 0.85));
+
+                // Synchronized portal dissolve cut so resolved peaceful patches open cleanly with the scroll
+                if (_QingmingPortalActive > 0.5 && _QingmingPortalProgress > 0.0001)
+                {
+                    float pProg = saturate(_QingmingPortalProgress);
+                    float2 scrollUV = _PatchScrollUVRect.xy + (uv - 0.5) * _PatchScrollUVRect.zw;
+                    float aspect = max(_ScrollAspect, 0.5);
+                    float2 delta = float2((scrollUV.x - _QingmingPortalParams.x) * aspect, scrollUV.y - _QingmingPortalParams.y);
+                    float maxR = max(_QingmingPortalParams.z, 0.05);
+                    float rimSoft = max(_QingmingPortalParams.w, 0.02);
+
+                    float2 pNoiseUV = delta * 9.0;
+                    float2 pWarp = float2(
+                        PortalFbm4(pNoiseUV + float2(3.1, 7.4)),
+                        PortalFbm4(pNoiseUV + float2(11.7, 2.3))
+                    ) - 0.5;
+                    float pFbm = PortalFbm4(pNoiseUV + pWarp * 1.12);
+                    float pFiber = (PortalValueNoise(float2(delta.x * 16.0, delta.y * 88.0)) - 0.5) * 0.10;
+                    float pField = (length(delta) / maxR) + (pFbm - 0.5) * 0.34 + pFiber;
+
+                    float holeRadius = lerp(-0.24 - rimSoft, 1.24 + rimSoft, pProg);
+                    float survival = smoothstep(holeRadius - rimSoft * 0.45, holeRadius + rimSoft * 0.45, pField);
+                    float sumiRim = exp(-pow((pField - (holeRadius + rimSoft * 0.12)) / (rimSoft * 0.42), 2.0));
+                    rgb = lerp(rgb, half3(0.18, 0.15, 0.13), saturate(sumiRim * 0.72 * sin(pProg * 3.14159265)));
+                    alpha *= survival * (1.0 - smoothstep(0.96, 1.0, pProg));
+                }
 
                 half4 finalColor = half4(rgb, alpha);
 

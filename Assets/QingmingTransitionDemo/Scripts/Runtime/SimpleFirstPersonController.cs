@@ -42,6 +42,7 @@ namespace QingmingTransitionDemo
         private float targetPitch;
         private float verticalVelocity;
         private float headBobTimer;
+        private float baseFov = 58f;
 
         public bool IsCursorLocked => isCursorLocked;
         public bool IsEffectiveCursorLocked => isCursorLocked && !temporaryCursorUnlock;
@@ -59,6 +60,7 @@ namespace QingmingTransitionDemo
             }
             if (playerCamera != null)
             {
+                baseFov = playerCamera.fieldOfView;
                 playerCamera.transform.localPosition = Vector3.zero;
                 playerCamera.transform.localRotation = Quaternion.identity;
             }
@@ -189,7 +191,7 @@ namespace QingmingTransitionDemo
             characterController.enabled = prevEnabled;
         }
 
-        public IEnumerator PlayArrivalPushCoroutine(float duration, float pushDistance, float pitchUpDegrees, AnimationCurve curve)
+        public IEnumerator PlayArrivalPushCoroutine(float duration, float pushDistance, float pitchUpDegrees, AnimationCurve curve, float startFovOffset = 0f)
         {
             if (playerCamera == null)
             {
@@ -199,9 +201,11 @@ namespace QingmingTransitionDemo
             float safeDuration = Mathf.Max(0.05f, duration);
             Vector3 startPos = new Vector3(0f, 0f, -Mathf.Abs(pushDistance));
             Quaternion startRot = Quaternion.Euler(Mathf.Abs(pitchUpDegrees), 0f, 0f);
+            float startFov = baseFov + startFovOffset;
 
             playerCamera.transform.localPosition = startPos;
             playerCamera.transform.localRotation = startRot;
+            playerCamera.fieldOfView = startFov;
 
             float elapsed = 0f;
             while (elapsed < safeDuration)
@@ -212,11 +216,50 @@ namespace QingmingTransitionDemo
 
                 playerCamera.transform.localPosition = Vector3.LerpUnclamped(startPos, Vector3.zero, eased);
                 playerCamera.transform.localRotation = Quaternion.SlerpUnclamped(startRot, Quaternion.identity, eased);
+                playerCamera.fieldOfView = Mathf.LerpUnclamped(startFov, baseFov, eased);
                 yield return null;
             }
 
             playerCamera.transform.localPosition = Vector3.zero;
             playerCamera.transform.localRotation = Quaternion.identity;
+            playerCamera.fieldOfView = baseFov;
+        }
+
+        public IEnumerator PlayExitPullBackCoroutine(float duration, float pullDistance, float fovOffset)
+        {
+            if (playerCamera == null)
+            {
+                yield break;
+            }
+
+            float safeDuration = Mathf.Max(0.05f, duration);
+            Vector3 startPos = playerCamera.transform.localPosition;
+            Vector3 endPos = new Vector3(0f, 0f, -Mathf.Abs(pullDistance));
+            float startFov = playerCamera.fieldOfView;
+            float endFov = baseFov + fovOffset;
+
+            float elapsed = 0f;
+            while (elapsed < safeDuration)
+            {
+                elapsed += Mathf.Min(Time.unscaledDeltaTime, MaxFrameDt);
+                float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / safeDuration));
+                playerCamera.transform.localPosition = Vector3.Lerp(startPos, endPos, t);
+                playerCamera.fieldOfView = Mathf.Lerp(startFov, endFov, t);
+                yield return null;
+            }
+
+            playerCamera.transform.localPosition = endPos;
+            playerCamera.fieldOfView = endFov;
+        }
+
+        public void ResetCameraOffsets()
+        {
+            if (playerCamera != null)
+            {
+                playerCamera.transform.localPosition = Vector3.zero;
+                playerCamera.transform.localRotation = Quaternion.identity;
+                playerCamera.fieldOfView = baseFov;
+            }
         }
 
         public IEnumerator SmoothFocusWorldPoint(Vector3 worldPoint, float duration = 0.42f)

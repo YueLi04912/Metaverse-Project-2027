@@ -13,6 +13,14 @@ namespace QingmingTransitionDemo.EditorTools
             ScrollTransitionController controller = (ScrollTransitionController)target;
 
             EditorGUILayout.Space(12f);
+            EditorGUILayout.LabelField("转场风格对比 (Transition Style)", EditorStyles.boldLabel);
+            EditorGUILayout.BeginHorizontal();
+            DrawStyleButton(controller, InkTransitionStyle.PortalMatchCut, "方案3: 破画直溶\n(默认 · 0黑屏)");
+            DrawStyleButton(controller, InkTransitionStyle.SilkCloudMist, "方案2: 绢白云雾\n(留白过渡)");
+            DrawStyleButton(controller, InkTransitionStyle.ClassicDarkSumi, "传统浓墨\n(遮屏切镜)");
+            EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.Space(10f);
             EditorGUILayout.LabelField("配置资产与调试工具 (Quick Actions)", EditorStyles.boldLabel);
 
             if (controller.DemoConfig != null)
@@ -27,7 +35,7 @@ namespace QingmingTransitionDemo.EditorTools
             if (!Application.isPlaying)
             {
                 EditorGUILayout.HelpBox(
-                    "进入 Play 模式后可在此一键测试全闭环：\n" +
+                    "进入 Play 模式后可在此一键测试全闭环与切换三种转场风格：\n" +
                     "• 2D：拖拽/滚轮/点击热点入画 | 【展阅卷尾题跋】\n" +
                     "• 3D：WASD | 鼠标(按住Alt/按C解锁光标) | Tab 真迹对照 | E 当面调解 | Shift+E 快速化解 | Q/Esc 退卷 | F12 复位",
                     MessageType.Info);
@@ -78,6 +86,30 @@ namespace QingmingTransitionDemo.EditorTools
                 }
                 EditorGUILayout.EndHorizontal();
             }
+        }
+
+        private void DrawStyleButton(ScrollTransitionController controller, InkTransitionStyle style, string label)
+        {
+            bool isSelected = controller.TransitionStyle == style;
+            Color prev = GUI.backgroundColor;
+            if (isSelected)
+            {
+                GUI.backgroundColor = new Color(0.82f, 0.45f, 0.34f);
+            }
+            if (GUILayout.Button(label, GUILayout.Height(36f)))
+            {
+                if (Application.isPlaying)
+                {
+                    controller.SetTransitionStyle(style);
+                }
+                else
+                {
+                    SerializedProperty prop = serializedObject.FindProperty("transitionStyle");
+                    prop.enumValueIndex = (int)style;
+                    serializedObject.ApplyModifiedProperties();
+                }
+            }
+            GUI.backgroundColor = prev;
         }
     }
 }
