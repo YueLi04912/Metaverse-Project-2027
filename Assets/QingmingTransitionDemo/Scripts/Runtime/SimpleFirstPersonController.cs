@@ -4,20 +4,24 @@ using UnityEngine;
 namespace QingmingTransitionDemo
 {
     /// <summary>
-    /// Simple CharacterController-based first-person walker using QingmingInputBridge
-    /// (fully compatible with the New Input System), supporting smooth slope climbing on the Rainbow Bridge,
-    /// subtle optional head bob, cursor lock toggling, and arrival forward-push feel.
+    /// Simple CharacterController-based first-person walker with smooth damped mouse look,
+    /// comfortable slope climbing on the Rainbow Bridge, temporary Alt cursor unlock,
+    /// subtle optional head bob, arrival forward-push feel, and smooth NPC gaze focusing.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public class SimpleFirstPersonController : MonoBehaviour
     {
+        private const float MaxFrameDt = 1f / 30f;
+
         [Header("相机引用")]
         [SerializeField] private Transform cameraPivot;
         [SerializeField] private Camera playerCamera;
 
-        [Header("移动与视角参数")]
+        [Header("移动与平滑视角参数")]
         [SerializeField] private float moveSpeed = 4.2f;
         [SerializeField] private float mouseSensitivity = 0.14f;
+        [SerializeField] private bool smoothMouseLook = true;
+        [SerializeField] private float lookSmoothSpeed = 22f;
         [SerializeField] private float gravity = -18f;
         [SerializeField] private float eyeHeight = 1.6f;
         [SerializeField] private float minPitch = -70f;
@@ -31,12 +35,16 @@ namespace QingmingTransitionDemo
         private CharacterController characterController;
         private bool controlEnabled;
         private bool isCursorLocked;
-        private float yaw;
-        private float pitch;
+        private bool temporaryCursorUnlock;
+        private float currentYaw;
+        private float currentPitch;
+        private float targetYaw;
+        private float targetPitch;
         private float verticalVelocity;
         private float headBobTimer;
 
         public bool IsCursorLocked => isCursorLocked;
+        public bool IsEffectiveCursorLocked => isCursorLocked && !temporaryCursorUnlock;
         public Camera PlayerCamera => playerCamera;
 
         private void Awake()
@@ -63,7 +71,7 @@ namespace QingmingTransitionDemo
                 return;
             }
 
-            if (isCursorLocked)
+            if (IsEffectiveCursorLocked)
             {
                 UpdateMouseLook();
             }
@@ -74,13 +82,26 @@ namespace QingmingTransitionDemo
         private void UpdateMouseLook()
         {
             Vector2 delta = QingmingInputBridge.GetMouseDelta() * mouseSensitivity;
-            yaw += delta.x;
-            pitch = Mathf.Clamp(pitch - delta.y, minPitch, maxPitch);
+            targetYaw += delta.x;
+            targetPitch = Mathf.Clamp(targetPitch - delta.y, minPitch, maxPitch);
 
-            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (smoothMouseLook)
+            {
+                float dt = Mathf.Min(Time.unscaledDeltaTime, MaxFrameDt);
+                float lerp = 1f - Mathf.Exp(-lookSmoothSpeed * dt);
+                currentYaw = Mathf.LerpAngle(currentYaw, targetYaw, lerp);
+                currentPitch = Mathf.Lerp(currentPitch, targetPitch, lerp);
+            }
+            else
+            {
+                currentYaw = targetYaw;
+                currentPitch = targetPitch;
+            }
+
+            transform.rotation = Quaternion.Euler(0f, currentYaw, 0f);
             if (cameraPivot != null)
             {
-                cameraPivot.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+                cameraPivot.localRotation = Quaternion.Euler(currentPitch, 0f, 0f);
             }
         }
 
@@ -98,7 +119,6 @@ namespace QingmingTransitionDemo
 
             characterController.Move(move * Time.deltaTime);
 
-            // Subtle breathing head-bob when moving on ground
             if (cameraPivot != null)
             {
                 float targetY = eyeHeight;
@@ -131,8 +151,8 @@ namespace QingmingTransitionDemo
             if (spawnPoint != null)
             {
                 transform.position = spawnPoint.position;
-                yaw = spawnPoint.eulerAngles.y;
-                pitch = 0f;
+                targetYaw = spawnPoint.eulerAngles.y;
+                targetPitch = 0f;
             }
 
             if (lookAtTarget != null)
@@ -142,18 +162,21 @@ namespace QingmingTransitionDemo
                 if (dir.sqrMagnitude > 0.0001f)
                 {
                     Quaternion lookRot = Quaternion.LookRotation(dir.normalized, Vector3.up);
-                    yaw = lookRot.eulerAngles.y;
+                    targetYaw = lookRot.eulerAngles.y;
                     float rawPitch = lookRot.eulerAngles.x;
                     if (rawPitch > 180f) rawPitch -= 360f;
-                    pitch = Mathf.Clamp(rawPitch, minPitch, maxPitch);
+                    targetPitch = Mathf.Clamp(rawPitch, minPitch, maxPitch);
                 }
             }
 
-            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            currentYaw = targetYaw;
+            currentPitch = targetPitch;
+
+            transform.rotation = Quaternion.Euler(0f, currentYaw, 0f);
             if (cameraPivot != null)
             {
                 cameraPivot.localPosition = new Vector3(0f, eyeHeight, 0f);
-                cameraPivot.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+                cameraPivot.localRotation = Quaternion.Euler(currentPitch, 0f, 0f);
             }
             if (playerCamera != null)
             {
@@ -183,7 +206,7 @@ namespace QingmingTransitionDemo
             float elapsed = 0f;
             while (elapsed < safeDuration)
             {
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += Mathf.Min(Time.unscaledDeltaTime, MaxFrameDt);
                 float t = Mathf.Clamp01(elapsed / safeDuration);
                 float eased = curve != null ? curve.Evaluate(t) : Mathf.SmoothStep(0f, 1f, t);
 
@@ -196,6 +219,49 @@ namespace QingmingTransitionDemo
             playerCamera.transform.localRotation = Quaternion.identity;
         }
 
+        public IEnumerator SmoothFocusWorldPoint(Vector3 worldPoint, float duration = 0.42f)
+        {
+            Vector3 eyePos = transform.position + Vector3.up * eyeHeight;
+            Vector3 dir = worldPoint - eyePos;
+            if (dir.sqrMagnitude < 0.0001f)
+            {
+                yield break;
+            }
+
+            Quaternion lookRot = Quaternion.LookRotation(dir.normalized, Vector3.up);
+            float goalYaw = lookRot.eulerAngles.y;
+            float goalPitch = lookRot.eulerAngles.x;
+            if (goalPitch > 180f) goalPitch -= 360f;
+            goalPitch = Mathf.Clamp(goalPitch, minPitch, maxPitch);
+
+            float startYaw = currentYaw;
+            float startPitch = currentPitch;
+            float safeDuration = Mathf.Max(0.05f, duration);
+            float elapsed = 0f;
+
+            while (elapsed < safeDuration)
+            {
+                elapsed += Mathf.Min(Time.unscaledDeltaTime, MaxFrameDt);
+                float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / safeDuration));
+                currentYaw = Mathf.LerpAngle(startYaw, goalYaw, t);
+                currentPitch = Mathf.Lerp(startPitch, goalPitch, t);
+                transform.rotation = Quaternion.Euler(0f, currentYaw, 0f);
+                if (cameraPivot != null)
+                {
+                    cameraPivot.localRotation = Quaternion.Euler(currentPitch, 0f, 0f);
+                }
+                yield return null;
+            }
+
+            currentYaw = targetYaw = goalYaw;
+            currentPitch = targetPitch = goalPitch;
+            transform.rotation = Quaternion.Euler(0f, currentYaw, 0f);
+            if (cameraPivot != null)
+            {
+                cameraPivot.localRotation = Quaternion.Euler(currentPitch, 0f, 0f);
+            }
+        }
+
         public void SetControlEnabled(bool enabledState)
         {
             controlEnabled = enabledState;
@@ -205,16 +271,33 @@ namespace QingmingTransitionDemo
             }
         }
 
+        public void SetTemporaryCursorUnlock(bool unlocked)
+        {
+            if (temporaryCursorUnlock == unlocked)
+            {
+                return;
+            }
+            temporaryCursorUnlock = unlocked;
+            ApplyCursorState();
+        }
+
         public void SetCursorLocked(bool locked)
         {
             isCursorLocked = locked;
-            Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
-            Cursor.visible = !locked;
+            temporaryCursorUnlock = false;
+            ApplyCursorState();
         }
 
         public void ToggleCursorLock()
         {
             SetCursorLocked(!isCursorLocked);
+        }
+
+        private void ApplyCursorState()
+        {
+            bool effectiveLock = isCursorLocked && !temporaryCursorUnlock;
+            Cursor.lockState = effectiveLock ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !effectiveLock;
         }
     }
 }

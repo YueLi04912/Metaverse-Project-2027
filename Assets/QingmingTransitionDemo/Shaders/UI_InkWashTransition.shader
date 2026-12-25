@@ -12,6 +12,8 @@ Shader "UI/InkWashTransition"
         _NoiseScale ("Noise Scale", Range(1, 20)) = 6.5
         _EdgeSoftness ("Edge Softness", Range(0.01, 0.4)) = 0.12
         _AspectRatio ("Aspect Ratio (W/H)", Float) = 1.7778
+        _TimeCreep ("Capillary Time Creep", Range(0, 1)) = 0.18
+        _SilkAnisotropy ("Silk Weft Anisotropy", Range(0, 0.5)) = 0.16
 
         _StencilComp ("Stencil Comparison", Float) = 8
         _Stencil ("Stencil ID", Float) = 0
@@ -95,6 +97,8 @@ Shader "UI/InkWashTransition"
                 float _NoiseScale;
                 float _EdgeSoftness;
                 float _AspectRatio;
+                float _TimeCreep;
+                float _SilkAnisotropy;
                 float4 _ClipRect;
             CBUFFER_END
 
@@ -177,36 +181,54 @@ Shader "UI/InkWashTransition"
                 float maxDist = max(max(length(c0), length(c1)), max(length(c2), length(c3)));
                 float normDist = dist / max(maxDist, 0.0001);
 
-                // Domain-warped 4-octave fBm for organic sumi-ink seepage on silk
+                // Subtle silk warp/weft anisotropy so wet ink bleeds along woven fibers
+                float creep = _Time.y * _TimeCreep;
+                float2 silkWeave = float2(
+                    sin(uv.y * 420.0) * 0.5 + 0.5,
+                    sin(uv.x * aspect * 300.0) * 0.5 + 0.5
+                );
+                float fiberStreak = (ValueNoise(float2(uv.x * aspect * 14.0, uv.y * 92.0)) - 0.5) * _SilkAnisotropy;
+
+                // Domain-warped 4-octave fBm with slow capillary creep
                 float2 noiseUV = float2(uv.x * aspect, uv.y) * _NoiseScale;
                 float2 warp = float2(
-                    Fbm4(noiseUV + float2(3.1, 7.4)),
-                    Fbm4(noiseUV + float2(11.7, 2.3))
+                    Fbm4(noiseUV + float2(3.1 + creep * 0.22, 7.4 - creep * 0.14)),
+                    Fbm4(noiseUV + float2(11.7 - creep * 0.18, 2.3 + creep * 0.25))
                 ) - 0.5;
-                float n = Fbm4(noiseUV + warp * 1.15);
-                float fineGrain = ValueNoise(noiseUV * 5.2 + warp * 2.0);
+                float n = Fbm4(noiseUV + warp * 1.18 + float2(creep * 0.08, 0.0));
+                float fineGrain = ValueNoise(noiseUV * 5.6 + warp * 2.1 + silkWeave * 0.35);
 
-                float field = normDist + (n - 0.5) * 0.36 + (fineGrain - 0.5) * 0.06;
+                float field = normDist + (n - 0.5) * 0.34 + (fineGrain - 0.5) * 0.065 + fiberStreak;
 
                 float softness = max(_EdgeSoftness, 0.01);
-                float threshold = lerp(-0.22 - softness, 1.22 + softness, progress);
+                float threshold = lerp(-0.26 - softness, 1.26 + softness, progress);
 
-                // Inside the expanding ink boundary
-                float inkAlpha = 1.0 - smoothstep(threshold - softness, threshold + softness, field);
+                // 3-zone Xuan-paper ink chromatography:
+                // 1) Leading translucent tea-water halo ahead of the ink front
+                float haloFront = threshold + softness * 0.92;
+                float haloAlpha = (1.0 - smoothstep(threshold - softness * 0.15, haloFront, field)) * 0.42;
 
-                // Tea-sepia wet-ink bleed halo along the advancing perimeter
-                float edgeBand = 1.0 - smoothstep(0.0, softness * 2.1, abs(field - threshold));
-                float coreInk = 1.0 - smoothstep(threshold - softness * 1.65, threshold - softness * 0.05, field);
+                // 2) Concentrated dark sumi water-rim line right along the wet boundary
+                float rimBand = exp(-pow((field - (threshold - softness * 0.05)) / (softness * 0.48), 2.0));
 
-                // Subtle aged-paper mottling inside opaque ink so it feels painted, not flat
-                half3 mottleTint = lerp(_InkColor.rgb * 0.88, _InkColor.rgb * 1.18, saturate(n * 0.85 + fineGrain * 0.25));
-                half3 rgb = lerp(_EdgeColor.rgb, mottleTint, saturate(coreInk));
-                rgb = lerp(rgb, _EdgeColor.rgb * 0.96, edgeBand * 0.28 * (1.0 - smoothstep(0.92, 1.0, progress)));
+                // 3) Mottled warm charcoal sumi core inside the soaked region
+                float inkCoreMask = 1.0 - smoothstep(threshold - softness * 0.85, threshold + softness * 0.20, field);
+                float inkAlpha = saturate(max(inkCoreMask, haloAlpha));
+
+                // Subtle aged-silk texture modulation inside ink body so it reads painted, not flat black
+                float paperMod = saturate(n * 0.72 + fineGrain * 0.22 + silkWeave.x * 0.06);
+                half3 mottleCore = lerp(_InkColor.rgb * 0.86, _InkColor.rgb * 1.18, paperMod);
+                half3 darkWaterRim = _InkColor.rgb * 0.70;
+                half3 teaHalo = lerp(_EdgeColor.rgb * 0.92, _EdgeColor.rgb * 1.06, paperMod);
+
+                half3 rgb = lerp(teaHalo, mottleCore, saturate(inkCoreMask));
+                float rimFadeOut = 1.0 - smoothstep(0.92, 1.0, progress);
+                rgb = lerp(rgb, darkWaterRim, saturate(rimBand * 0.78 * rimFadeOut));
 
                 // Guarantee 100% opaque coverage at _Progress == 1 with zero light leak
                 float fullCover = smoothstep(0.96, 1.0, progress);
                 inkAlpha = lerp(inkAlpha, 1.0, fullCover);
-                rgb = lerp(rgb, mottleTint, fullCover);
+                rgb = lerp(rgb, mottleCore, fullCover);
 
                 half4 texColor = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv);
                 half4 finalColor = half4(rgb * input.color.rgb * texColor.rgb, inkAlpha * input.color.a);

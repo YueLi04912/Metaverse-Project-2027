@@ -6,56 +6,73 @@ namespace QingmingTransitionDemo
 {
     /// <summary>
     /// Represents one interactive crisis hotspot on the 2D scroll (Boat / BridgeTop / SlopeCart),
-    /// linking it to its 3D spawn/look targets, its peaceful ripple-swap sprite layer, and its vermilion seal.
+    /// linking it to its 3D spawn/look/NPC targets, its peaceful ripple-swap sprite layer,
+    /// its Tab reference close-up detail, and its counter-scaled vermilion seal & button.
     /// </summary>
     public class ScrollHotspotItem : MonoBehaviour
     {
+        private const float MaxFrameDt = 1f / 30f;
         private static readonly int RevealProgressId = Shader.PropertyToID("_RevealProgress");
 
         [Header("热点信息")]
         [SerializeField] private string hotspotId = "Hotspot_Boat";
         [SerializeField] private string title = "船桅危悬";
         [SerializeField] private string subtitle = "桥下右侧漕船";
+        [SerializeField] private string npcDisplayName = "焦急的船老大";
         [TextArea(2, 3)] [SerializeField] private string crisisDescription = "逆水漕船未及时放桅，眼看就要撞上虹桥拱顶。";
         [TextArea(2, 3)] [SerializeField] private string peacefulDescription = "船工齐力放倒高桅，漕船安然穿拱而过。";
-        [SerializeField] private Vector2 normalizedScrollUV = new Vector2(0.64f, 0.42f);
+        [TextArea(2, 3)] [SerializeField] private string historicalTip = "宋代漕运误期要罚扣银钱，但撞损官桥赔责更重；先稳船身再放高桅，方是两全之策。";
+        [SerializeField] private Vector2 normalizedScrollUV = new Vector2(0.70f, 0.42f);
 
-        [Header("3D 入画出生点与初始朝向")]
+        [Header("3D 入画出生点、朝向与核心当事人")]
         [SerializeField] private Transform spawnPoint;
         [SerializeField] private Transform lookAtTarget;
+        [SerializeField] private Transform npcTarget;
 
-        [Header("可替换素材：平顺版图层与印章节点")]
+        [Header("可替换素材：平顺版图层、真迹对照图与印章节点")]
         [SerializeField] private Sprite peacefulLayerSprite;
+        [SerializeField] private Sprite originalDetailSprite;
         [SerializeField] private UnityEngine.UI.Image peacefulLayerImage;
         [SerializeField] private Material rippleMaterialTemplate;
+        [SerializeField] private RectTransform markerOverlayRoot;
         [SerializeField] private UnityEngine.UI.Button hotspotButton;
         [SerializeField] private UnityEngine.UI.Image glowImage;
         [SerializeField] private GameObject sealBadgeRoot;
         [SerializeField] private RectTransform focusRect;
 
-        [Header("热点呼吸动效")]
+        [Header("热点呼吸动效与缩放补偿")]
         [SerializeField] private float pulseSpeed = 2.4f;
         [SerializeField] private float pulseScaleAmplitude = 0.14f;
+        [Range(0.5f, 1.0f)] [SerializeField] private float markerScaleCompensation = 0.85f;
 
         private Material runtimeRippleMat;
         private bool isResolved;
         private Coroutine revealRoutine;
         private Vector3 baseGlowScale = Vector3.one;
         private Color baseGlowColor = Color.white;
+        private int lastEmotionScore = 40;
+        private int lastRoundsUsed;
 
         public event Action<ScrollHotspotItem> Clicked;
 
         public string HotspotId => hotspotId;
         public string Title => title;
         public string Subtitle => subtitle;
+        public string NpcDisplayName => npcDisplayName;
         public string CrisisDescription => crisisDescription;
         public string PeacefulDescription => peacefulDescription;
+        public string HistoricalTip => historicalTip;
         public Vector2 NormalizedScrollUV => normalizedScrollUV;
         public Transform SpawnPoint => spawnPoint;
         public Transform LookAtTarget => lookAtTarget;
+        public Transform NpcTarget => npcTarget != null ? npcTarget : lookAtTarget;
+        public Sprite OriginalDetailSprite => originalDetailSprite;
+        public Sprite PeacefulLayerSprite => peacefulLayerSprite;
         public UnityEngine.UI.Button HotspotButton => hotspotButton;
         public RectTransform FocusRect => focusRect != null ? focusRect : transform as RectTransform;
         public bool IsResolved => isResolved;
+        public int LastEmotionScore => lastEmotionScore;
+        public int LastRoundsUsed => lastRoundsUsed;
 
         private void Awake()
         {
@@ -116,8 +133,41 @@ namespace QingmingTransitionDemo
             else
             {
                 glowImage.transform.localScale = baseGlowScale * 0.85f;
-                glowImage.color = new Color(0.76f, 0.62f, 0.36f, 0.32f);
+                glowImage.color = new Color(0.76f, 0.62f, 0.36f, 0.30f);
             }
+        }
+
+        public void ApplyArtOverrides(Sprite peacefulOverride, Sprite detailOverride)
+        {
+            if (peacefulOverride != null)
+            {
+                peacefulLayerSprite = peacefulOverride;
+                if (peacefulLayerImage != null)
+                {
+                    peacefulLayerImage.sprite = peacefulLayerSprite;
+                }
+            }
+            if (detailOverride != null)
+            {
+                originalDetailSprite = detailOverride;
+            }
+        }
+
+        public void UpdateMarkerScaleForZoom(float contentScale)
+        {
+            if (markerOverlayRoot == null)
+            {
+                return;
+            }
+            float safeScale = Mathf.Max(1f, contentScale);
+            float comp = 1f / Mathf.Pow(safeScale, markerScaleCompensation);
+            markerOverlayRoot.localScale = Vector3.one * comp;
+        }
+
+        public void RecordMediationStats(int emotionScore, int roundsUsed)
+        {
+            lastEmotionScore = Mathf.Clamp(emotionScore, 0, 100);
+            lastRoundsUsed = Mathf.Max(0, roundsUsed);
         }
 
         private void SetupRippleMaterial()
@@ -156,6 +206,7 @@ namespace QingmingTransitionDemo
 
         private void HandleClicked()
         {
+            QingmingInputBridge.ClearSelectedUI();
             Clicked?.Invoke(this);
         }
 
@@ -168,6 +219,8 @@ namespace QingmingTransitionDemo
             }
 
             isResolved = false;
+            lastEmotionScore = 40;
+            lastRoundsUsed = 0;
 
             if (peacefulLayerImage != null)
             {
@@ -261,7 +314,7 @@ namespace QingmingTransitionDemo
             float elapsed = 0f;
             while (elapsed < duration)
             {
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += Mathf.Min(Time.unscaledDeltaTime, MaxFrameDt);
                 float t = Mathf.Clamp01(elapsed / duration);
                 float eased = Mathf.SmoothStep(0f, 1f, t);
 
@@ -283,7 +336,6 @@ namespace QingmingTransitionDemo
                 runtimeRippleMat.SetFloat(RevealProgressId, 1f);
             }
 
-            // Pop in vermilion "安" seal stamp with crisp overshoot
             if (sealBadgeRoot != null)
             {
                 sealBadgeRoot.SetActive(true);
@@ -293,17 +345,11 @@ namespace QingmingTransitionDemo
                 float stampElapsed = 0f;
                 while (stampElapsed < stampDuration)
                 {
-                    stampElapsed += Time.unscaledDeltaTime;
+                    stampElapsed += Mathf.Min(Time.unscaledDeltaTime, MaxFrameDt);
                     float st = Mathf.Clamp01(stampElapsed / stampDuration);
-                    float scale;
-                    if (st < 0.6f)
-                    {
-                        scale = Mathf.Lerp(1.65f, 0.92f, st / 0.6f);
-                    }
-                    else
-                    {
-                        scale = Mathf.Lerp(0.92f, 1.0f, (st - 0.6f) / 0.4f);
-                    }
+                    float scale = st < 0.6f
+                        ? Mathf.Lerp(1.65f, 0.92f, st / 0.6f)
+                        : Mathf.Lerp(0.92f, 1.0f, (st - 0.6f) / 0.4f);
                     sealBadgeRoot.transform.localScale = Vector3.one * scale;
                     yield return null;
                 }

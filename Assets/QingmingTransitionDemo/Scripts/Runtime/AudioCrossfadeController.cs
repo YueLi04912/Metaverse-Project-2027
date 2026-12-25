@@ -9,6 +9,8 @@ namespace QingmingTransitionDemo
     /// </summary>
     public class AudioCrossfadeController : MonoBehaviour
     {
+        private const float MaxFrameDt = 1f / 30f;
+
         [Header("2D 音频槽位（留空会自动跳过，不报错）")]
         [SerializeField] private AudioSource scrollBgmSource;
         [SerializeField] private AudioSource brushDipSfxSource;
@@ -63,6 +65,16 @@ namespace QingmingTransitionDemo
                 crowdAmbience3DSource.spatialBlend = 1f;
                 crowdAmbience3DSource.loop = true;
             }
+        }
+
+        public void ApplyClipOverrides(AudioClip bgm, AudioClip brush, AudioClip seal, AudioClip river3D, AudioClip crowd3D)
+        {
+            if (scrollBgmSource != null && bgm != null) scrollBgmSource.clip = bgm;
+            if (brushDipSfxSource != null && brush != null) brushDipSfxSource.clip = brush;
+            if (resolveSealSfxSource != null && seal != null) resolveSealSfxSource.clip = seal;
+            if (riverAmbience3DSource != null && river3D != null) riverAmbience3DSource.clip = river3D;
+            if (crowdAmbience3DSource != null && crowd3D != null) crowdAmbience3DSource.clip = crowd3D;
+            ConfigureAudioDefaults();
         }
 
         public void ResetTo2DState()
@@ -151,7 +163,7 @@ namespace QingmingTransitionDemo
             float elapsed = 0f;
             while (elapsed < duration)
             {
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += Mathf.Min(Time.unscaledDeltaTime, MaxFrameDt);
                 float t = Mathf.Clamp01(elapsed / duration);
                 Set3DAmbienceNormalized(Mathf.Lerp(start, target, t));
                 yield return null;
@@ -166,7 +178,7 @@ namespace QingmingTransitionDemo
             float elapsed = 0f;
             while (elapsed < duration)
             {
-                elapsed += Time.unscaledDeltaTime;
+                elapsed += Mathf.Min(Time.unscaledDeltaTime, MaxFrameDt);
                 float t = Mathf.Clamp01(elapsed / duration);
                 currentBgmNormalized = Mathf.Lerp(start, target, t);
                 if (IsPlayable(scrollBgmSource))

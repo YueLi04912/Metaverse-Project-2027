@@ -3,16 +3,18 @@ using UnityEngine;
 namespace QingmingTransitionDemo
 {
     /// <summary>
-    /// Pure C# procedural texture generators for placeholder scroll art, peaceful hotspot patches,
+    /// Pure C# procedural texture generators for placeholder scroll art (with left Xuan-paper colophon tail
+    /// and right brocade opening), peaceful hotspot patches, Tab reference close-up vignettes,
     /// seamless aged silk grain, hotspot vermilion glow, and carved square seal stamp.
     /// Zero external assets or third-party plugins required.
     /// </summary>
     public static class ProceduralArtGenerator
     {
-        // Canonical normalized hotspot UV positions (u left->right, v bottom->top) on the 4:1 scroll
-        public static readonly Vector2 SlopeCartUV = new Vector2(0.34f, 0.56f);
-        public static readonly Vector2 BridgeTopUV = new Vector2(0.50f, 0.62f);
-        public static readonly Vector2 BoatUV = new Vector2(0.64f, 0.42f);
+        // Canonical normalized hotspot UV positions (u left->right, v bottom->top) on the 4:1 handscroll.
+        // Leaves u = 0.03..0.21 for the traditional left colophon paper tail (题跋拖尾) and u = 0.90..0.97 for right opening brocade (迎首).
+        public static readonly Vector2 SlopeCartUV = new Vector2(0.40f, 0.56f);
+        public static readonly Vector2 BridgeTopUV = new Vector2(0.55f, 0.62f);
+        public static readonly Vector2 BoatUV = new Vector2(0.70f, 0.42f);
 
         private static float SmoothRange(float edge0, float edge1, float x)
         {
@@ -80,7 +82,6 @@ namespace QingmingTransitionDemo
             for (int y = 0; y < size; y++)
             {
                 float v = (float)y / size;
-                // Subtle horizontal weft silk threads
                 float weft = 0.5f + 0.5f * Mathf.Sin(v * Mathf.PI * 2f * 64f);
                 float weftVar = PeriodicNoise2D(0.13f, v, 4, 64, 17);
 
@@ -92,12 +93,12 @@ namespace QingmingTransitionDemo
                     float coarse = PeriodicNoise2D(u, v, 12, 12, 73);
                     float speck = PeriodicNoise2D(u, v, 128, 128, 97);
 
-                    float lum = 0.52f
+                    float lum = 0.60f
                         + (weft - 0.5f) * 0.16f
                         + (weftVar - 0.5f) * 0.10f
                         + (warp - 0.5f) * 0.08f
                         + (fine - 0.5f) * 0.22f
-                        + (coarse - 0.5f) * 0.16f
+                        + (coarse - 0.5f) * 0.14f
                         + (speck - 0.5f) * 0.08f;
 
                     float r = Mathf.Clamp01(lum * 1.04f);
@@ -112,21 +113,23 @@ namespace QingmingTransitionDemo
             return tex;
         }
 
-        public static Texture2D GeneratePlaceholderScrollTexture(int width = 2048, int height = 512)
+        public static Texture2D GeneratePlaceholderScrollTexture(int width = 4096, int height = 1024)
         {
             Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, true);
             tex.name = "PlaceholderScroll_4x1";
             tex.wrapMode = TextureWrapMode.Clamp;
-            tex.filterMode = FilterMode.Bilinear;
+            tex.filterMode = FilterMode.Trilinear;
 
-            Color silkBase = new Color(0.894f, 0.835f, 0.718f, 1f);   // #E4D5B7
+            Color silkBase = new Color(0.894f, 0.835f, 0.718f, 1f);     // #E4D5B7
             Color silkDark = new Color(0.792f, 0.722f, 0.584f, 1f);
+            Color colophonPaper = new Color(0.929f, 0.886f, 0.784f, 1f); // #EDE2C8
+            Color rulingRed = new Color(0.640f, 0.455f, 0.375f, 1f);
             Color brocade = new Color(0.678f, 0.600f, 0.459f, 1f);
-            Color riverFill = new Color(0.624f, 0.690f, 0.675f, 1f);  // #9FB0AC
+            Color riverFill = new Color(0.624f, 0.690f, 0.675f, 1f);    // #9FB0AC
             Color riverEdge = new Color(0.455f, 0.514f, 0.494f, 1f);
             Color inkDark = new Color(0.240f, 0.205f, 0.175f, 1f);
             Color inkMid = new Color(0.430f, 0.370f, 0.300f, 1f);
-            Color timber = new Color(0.557f, 0.416f, 0.278f, 1f);     // #8E6A47
+            Color timber = new Color(0.557f, 0.416f, 0.278f, 1f);       // #8E6A47
             Color timberLight = new Color(0.710f, 0.576f, 0.412f, 1f);
             Color roofGrey = new Color(0.388f, 0.404f, 0.400f, 1f);
             Color wallWarm = new Color(0.808f, 0.737f, 0.604f, 1f);
@@ -135,38 +138,69 @@ namespace QingmingTransitionDemo
 
             Color[] pixels = new Color[width * height];
 
-            // 1. Base aged silk background + diagonal Bian River + subtle ink washes
+            // 1. Base silk painting, left Xuan-paper colophon tail (u: 0.02..0.22), right opening brocade (u: 0.90..0.98)
             for (int y = 0; y < height; y++)
             {
                 float v = (float)y / (height - 1);
-                float weaveH = (Mathf.Sin(y * 1.15f) * 0.012f);
+                float weaveH = Mathf.Sin(y * 0.85f) * 0.010f;
 
                 for (int x = 0; x < width; x++)
                 {
                     float u = (float)x / (width - 1);
-                    float n = ValueNoise2D(u * 26f, v * 7f, 5) * 0.6f + ValueNoise2D(u * 90f, v * 24f, 19) * 0.4f;
-                    Color c = Color.Lerp(silkDark, silkBase, 0.48f + (n - 0.5f) * 0.65f + weaveH);
+                    float n = ValueNoise2D(u * 30f, v * 8f, 5) * 0.6f + ValueNoise2D(u * 108f, v * 28f, 19) * 0.4f;
+                    Color c = Color.Lerp(silkDark, silkBase, 0.50f + (n - 0.5f) * 0.60f + weaveH);
 
-                    // Top and bottom brocade mounting margins
+                    // Top & bottom brocade borders
                     if (v < 0.042f || v > 0.958f)
                     {
-                        c = Color.Lerp(brocade, inkDark, 0.14f + (n - 0.5f) * 0.12f);
+                        c = Color.Lerp(brocade, inkDark, 0.14f + (n - 0.5f) * 0.10f);
                     }
                     else if (v < 0.049f || v > 0.951f)
                     {
                         c = Color.Lerp(c, inkMid, 0.55f);
                     }
+                    // Left & right silk mounting ends
+                    else if (u < 0.022f || u > 0.910f)
+                    {
+                        float diamond = Mathf.Abs(Mathf.Sin(u * 160f)) * Mathf.Abs(Mathf.Sin(v * 40f));
+                        c = Color.Lerp(brocade, silkDark, 0.24f + diamond * 0.18f + (n - 0.5f) * 0.10f);
+                    }
+                    // Left colophon Xuan-paper tail (拖尾题跋纸笺)
+                    else if (u < 0.225f)
+                    {
+                        c = Color.Lerp(colophonPaper * 0.94f, colophonPaper, 0.52f + (n - 0.5f) * 0.35f);
+                        if (u > 0.218f)
+                        {
+                            c = Color.Lerp(c, brocade, 0.72f); // Mounting divider strip
+                        }
+                        else if (u > 0.040f && u < 0.205f && v > 0.14f && v < 0.86f)
+                        {
+                            // Subtle vertical calligraphy ruling lines (乌丝栏/朱丝栏)
+                            float spacing = (u - 0.040f) / 0.0205f;
+                            float fracLine = Mathf.Abs(spacing - Mathf.Round(spacing));
+                            if (fracLine < 0.016f)
+                            {
+                                c = Color.Lerp(c, rulingRed, 0.26f);
+                            }
+                            // Horizontal top/bottom border rule
+                            if (Mathf.Abs(v - 0.14f) < 0.004f || Mathf.Abs(v - 0.86f) < 0.004f)
+                            {
+                                c = Color.Lerp(c, rulingRed, 0.34f);
+                            }
+                        }
+                    }
                     else
                     {
-                        // Soft diagonal Bian River sweeping from bottom-left-center toward top-right-center
-                        float riverCenter = 0.40f + (u - 0.50f) * 0.62f + Mathf.Sin(u * 9.5f) * 0.035f;
-                        float riverHalfW = 0.155f + Mathf.Cos(u * 5.2f) * 0.018f;
+                        // Main painted Bian River section (u: 0.225..0.910)
+                        float pU = (u - 0.225f) / (0.910f - 0.225f);
+                        float riverCenter = 0.42f + (pU - 0.50f) * 0.58f + Mathf.Sin(pU * 9.0f) * 0.032f;
+                        float riverHalfW = 0.155f + Mathf.Cos(pU * 5.0f) * 0.016f;
                         float dRiver = Mathf.Abs(v - riverCenter);
 
                         if (dRiver < riverHalfW)
                         {
                             float edgeT = Mathf.Clamp01((riverHalfW - dRiver) / 0.025f);
-                            float ripple = Mathf.Sin((u * 85f + n * 4f)) * Mathf.Sin((v * 52f + u * 22f));
+                            float ripple = Mathf.Sin((pU * 90f + n * 4f)) * Mathf.Sin((v * 56f + pU * 20f));
                             Color wCol = Color.Lerp(riverEdge, riverFill, 0.35f + 0.55f * edgeT);
                             if (ripple > 0.72f)
                             {
@@ -185,8 +219,7 @@ namespace QingmingTransitionDemo
                         }
                         else
                         {
-                            // Distant ink wash hills along upper horizon
-                            float hillLine = 0.80f + Mathf.Sin(u * 14f) * 0.045f + Mathf.Sin(u * 31f) * 0.020f;
+                            float hillLine = 0.80f + Mathf.Sin(pU * 14f) * 0.045f + Mathf.Sin(pU * 31f) * 0.020f;
                             if (v > hillLine - 0.04f && v < 0.95f)
                             {
                                 float hT = Mathf.Clamp01((v - (hillLine - 0.04f)) / 0.08f);
@@ -194,103 +227,99 @@ namespace QingmingTransitionDemo
                             }
                         }
 
-                        // Subtle horizontal vignette for scroll ends
-                        float edgeFade = Mathf.Clamp01(Mathf.Min(u, 1f - u) / 0.04f);
-                        c = Color.Lerp(Color.Lerp(c, brocade, 0.25f), c, edgeFade);
+                        // Subtle seam along right brocade border
+                        if (u > 0.903f)
+                        {
+                            c = Color.Lerp(c, brocade, 0.72f);
+                        }
                     }
 
                     pixels[y * width + x] = c;
                 }
             }
 
-            // Helper lambda style via local calls on pixels array
-            // 2. Song riverbank shop silhouettes (left and right of bridge)
-            DrawShop(pixels, width, height, 0.08f, 0.26f, 0.065f, 0.095f, wallWarm, roofGrey, inkDark);
-            DrawShop(pixels, width, height, 0.17f, 0.32f, 0.055f, 0.105f, wallWarm, roofGrey, inkDark);
-            DrawShop(pixels, width, height, 0.24f, 0.62f, 0.072f, 0.120f, wallWarm, roofGrey, inkDark);
-            DrawShop(pixels, width, height, 0.31f, 0.68f, 0.052f, 0.100f, wallWarm, roofGrey, inkDark);
-            DrawShop(pixels, width, height, 0.60f, 0.72f, 0.070f, 0.125f, wallWarm, roofGrey, inkDark);
-            DrawShop(pixels, width, height, 0.70f, 0.75f, 0.062f, 0.110f, wallWarm, roofGrey, inkDark);
-            DrawShop(pixels, width, height, 0.76f, 0.30f, 0.068f, 0.105f, wallWarm, roofGrey, inkDark);
-            DrawShop(pixels, width, height, 0.85f, 0.34f, 0.075f, 0.120f, wallWarm, roofGrey, inkDark);
+            // 2. Song riverbank shop silhouettes framed around the Rainbow Bridge
+            DrawShop(pixels, width, height, 0.255f, 0.28f, 0.048f, 0.095f, wallWarm, roofGrey, inkDark);
+            DrawShop(pixels, width, height, 0.310f, 0.64f, 0.056f, 0.115f, wallWarm, roofGrey, inkDark);
+            DrawShop(pixels, width, height, 0.368f, 0.70f, 0.044f, 0.096f, wallWarm, roofGrey, inkDark);
+            DrawShop(pixels, width, height, 0.645f, 0.72f, 0.058f, 0.120f, wallWarm, roofGrey, inkDark);
+            DrawShop(pixels, width, height, 0.725f, 0.75f, 0.052f, 0.108f, wallWarm, roofGrey, inkDark);
+            DrawShop(pixels, width, height, 0.782f, 0.31f, 0.058f, 0.105f, wallWarm, roofGrey, inkDark);
+            DrawShop(pixels, width, height, 0.845f, 0.35f, 0.048f, 0.115f, wallWarm, roofGrey, inkDark);
 
-            // 3. Soft ink foliage clusters along banks
-            float[] treeU = { 0.05f, 0.14f, 0.22f, 0.29f, 0.39f, 0.58f, 0.67f, 0.74f, 0.82f, 0.92f };
-            float[] treeV = { 0.60f, 0.66f, 0.73f, 0.24f, 0.22f, 0.26f, 0.82f, 0.81f, 0.68f, 0.62f };
+            // 3. Soft ink foliage clusters
+            float[] treeU = { 0.245f, 0.295f, 0.345f, 0.445f, 0.630f, 0.705f, 0.765f, 0.828f, 0.885f };
+            float[] treeV = { 0.62f, 0.72f, 0.24f, 0.22f, 0.26f, 0.81f, 0.78f, 0.66f, 0.62f };
             for (int i = 0; i < treeU.Length; i++)
             {
-                DrawSoftDisc(pixels, width, height, treeU[i], treeV[i], 0.022f, 0.065f, foliageSage, 0.72f);
-                DrawSoftDisc(pixels, width, height, treeU[i] + 0.008f, treeV[i] + 0.015f, 0.015f, 0.045f, inkMid, 0.32f);
-                DrawLine(pixels, width, height, treeU[i], treeV[i] - 0.060f, treeU[i] + 0.002f, treeV[i], 3f, inkDark, 0.68f);
+                DrawSoftDisc(pixels, width, height, treeU[i], treeV[i], 0.018f, 0.062f, foliageSage, 0.72f);
+                DrawSoftDisc(pixels, width, height, treeU[i] + 0.006f, treeV[i] + 0.014f, 0.012f, 0.042f, inkMid, 0.30f);
+                DrawLine(pixels, width, height, treeU[i], treeV[i] - 0.058f, treeU[i] + 0.002f, treeV[i], 4.5f, inkDark, 0.68f);
             }
 
-            // 4. Schematic Rainbow Bridge (central arch spanning u = 0.31 .. 0.69)
-            int archSteps = 60;
+            // 4. Schematic Rainbow Bridge spanning u = 0.37 .. 0.74
+            int archSteps = 72;
             for (int i = 0; i < archSteps; i++)
             {
                 float t0 = (float)i / archSteps;
                 float t1 = (float)(i + 1) / archSteps;
-                float u0 = Mathf.Lerp(0.30f, 0.69f, t0);
-                float u1 = Mathf.Lerp(0.30f, 0.69f, t1);
+                float u0 = Mathf.Lerp(0.37f, 0.74f, t0);
+                float u1 = Mathf.Lerp(0.37f, 0.74f, t1);
                 float arch0 = 0.43f + Mathf.Sin(t0 * Mathf.PI) * 0.19f;
                 float arch1 = 0.43f + Mathf.Sin(t1 * Mathf.PI) * 0.19f;
 
-                // Lower woven arch timber ribs
-                DrawLine(pixels, width, height, u0, arch0 - 0.045f, u1, arch1 - 0.045f, 10f, timber, 0.92f);
-                DrawLine(pixels, width, height, u0, arch0 - 0.056f, u1, arch1 - 0.056f, 3f, inkDark, 0.78f);
+                DrawLine(pixels, width, height, u0, arch0 - 0.045f, u1, arch1 - 0.045f, 18f, timber, 0.92f);
+                DrawLine(pixels, width, height, u0, arch0 - 0.056f, u1, arch1 - 0.056f, 5f, inkDark, 0.78f);
 
-                // Upper bridge deck band
-                DrawLine(pixels, width, height, u0, arch0 + 0.005f, u1, arch1 + 0.005f, 20f, timberLight, 0.94f);
-                DrawLine(pixels, width, height, u0, arch0 + 0.024f, u1, arch1 + 0.024f, 3f, inkDark, 0.75f);
-                DrawLine(pixels, width, height, u0, arch0 - 0.015f, u1, arch1 - 0.015f, 3f, inkDark, 0.75f);
+                DrawLine(pixels, width, height, u0, arch0 + 0.005f, u1, arch1 + 0.005f, 34f, timberLight, 0.94f);
+                DrawLine(pixels, width, height, u0, arch0 + 0.024f, u1, arch1 + 0.024f, 5f, inkDark, 0.75f);
+                DrawLine(pixels, width, height, u0, arch0 - 0.015f, u1, arch1 - 0.015f, 5f, inkDark, 0.75f);
 
-                // Cross-bracing strut marks
                 if (i % 5 == 0)
                 {
-                    DrawLine(pixels, width, height, u0, arch0 - 0.048f, u0 + 0.012f, arch0 - 0.012f, 2.5f, inkDark, 0.68f);
+                    DrawLine(pixels, width, height, u0, arch0 - 0.048f, u0 + 0.011f, arch0 - 0.012f, 4f, inkDark, 0.68f);
                 }
-                // Railing posts
                 if (i % 4 == 0)
                 {
-                    DrawLine(pixels, width, height, u0, arch0 + 0.022f, u0, arch0 + 0.058f, 2.5f, inkDark, 0.68f);
+                    DrawLine(pixels, width, height, u0, arch0 + 0.022f, u0, arch0 + 0.058f, 4f, inkDark, 0.68f);
                 }
             }
 
             // 5. Boats on the Bian River
-            // Main crisis barge approaching from right under bridge arch (near BoatUV)
-            DrawBoatSilhouette(pixels, width, height, 0.64f, 0.40f, 0.085f, 0.048f, timber, inkDark, true);
-            // Smaller boats upstream & downstream for visual scale
-            DrawBoatSilhouette(pixels, width, height, 0.16f, 0.24f, 0.060f, 0.036f, timber, inkDark, false);
-            DrawBoatSilhouette(pixels, width, height, 0.82f, 0.56f, 0.065f, 0.038f, timber, inkDark, false);
+            DrawBoatSilhouette(pixels, width, height, BoatUV.x, BoatUV.y - 0.02f, 0.078f, 0.048f, timber, inkDark, true);
+            DrawBoatSilhouette(pixels, width, height, 0.28f, 0.24f, 0.052f, 0.036f, timber, inkDark, false);
+            DrawBoatSilhouette(pixels, width, height, 0.84f, 0.56f, 0.056f, 0.038f, timber, inkDark, false);
 
-            // 6. Crowd & cart schematic marks at SlopeCartUV and BridgeTopUV
-            // Bridge top standoff silhouettes
-            DrawFilledRect(pixels, width, height, 0.482f, 0.618f, 0.014f, 0.034f, inkDark, 0.82f); // sedan chair
-            DrawFilledRect(pixels, width, height, 0.506f, 0.618f, 0.012f, 0.030f, inkMid, 0.85f);  // horseman
-            DrawLine(pixels, width, height, 0.475f, 0.625f, 0.525f, 0.625f, 2.2f, vermilion, 0.45f);
+            // 6. Bridge top standoff silhouettes
+            DrawFilledRect(pixels, width, height, BridgeTopUV.x - 0.018f, BridgeTopUV.y - 0.002f, 0.013f, 0.034f, inkDark, 0.82f);
+            DrawFilledRect(pixels, width, height, BridgeTopUV.x + 0.006f, BridgeTopUV.y - 0.002f, 0.011f, 0.030f, inkMid, 0.85f);
+            DrawLine(pixels, width, height, BridgeTopUV.x - 0.024f, BridgeTopUV.y + 0.005f, BridgeTopUV.x + 0.024f, BridgeTopUV.y + 0.005f, 3.8f, vermilion, 0.45f);
 
-            // Slope cart silhouette on left approach
-            DrawFilledRect(pixels, width, height, 0.330f, 0.545f, 0.022f, 0.030f, timber, 0.90f);
-            DrawSoftDisc(pixels, width, height, 0.334f, 0.538f, 0.0045f, 0.018f, inkDark, 0.90f);
-            DrawSoftDisc(pixels, width, height, 0.348f, 0.544f, 0.0045f, 0.018f, inkDark, 0.90f);
-            DrawLine(pixels, width, height, 0.322f, 0.535f, 0.358f, 0.562f, 2.4f, inkDark, 0.82f);
+            // 7. Slope cart silhouette on left approach
+            DrawFilledRect(pixels, width, height, SlopeCartUV.x - 0.011f, SlopeCartUV.y - 0.014f, 0.022f, 0.030f, timber, 0.90f);
+            DrawSoftDisc(pixels, width, height, SlopeCartUV.x - 0.007f, SlopeCartUV.y - 0.021f, 0.0042f, 0.018f, inkDark, 0.90f);
+            DrawSoftDisc(pixels, width, height, SlopeCartUV.x + 0.007f, SlopeCartUV.y - 0.015f, 0.0042f, 0.018f, inkDark, 0.90f);
+            DrawLine(pixels, width, height, SlopeCartUV.x - 0.018f, SlopeCartUV.y - 0.024f, SlopeCartUV.x + 0.018f, SlopeCartUV.y + 0.003f, 4f, inkDark, 0.82f);
 
-            // 7. Decorative subtle vermilion guiding rings beneath the 3 hotspot spots
+            // 8. Decorative subtle vermilion guiding rings beneath the 3 hotspots
             DrawRing(pixels, width, height, SlopeCartUV.x, SlopeCartUV.y, 0.014f, 0.056f, 0.002f, vermilion, 0.35f);
             DrawRing(pixels, width, height, BridgeTopUV.x, BridgeTopUV.y, 0.014f, 0.056f, 0.002f, vermilion, 0.35f);
             DrawRing(pixels, width, height, BoatUV.x, BoatUV.y, 0.014f, 0.056f, 0.002f, vermilion, 0.35f);
+
+            // 9. Traditional square collector seal ornament in upper right opening corner
+            DrawFilledRect(pixels, width, height, 0.880f, 0.80f, 0.014f, 0.056f, vermilion, 0.72f);
 
             tex.SetPixels(pixels);
             tex.Apply(true, false);
             return tex;
         }
 
-        public static Texture2D GeneratePeacefulPatchTexture(int hotspotIndex, int size = 256)
+        public static Texture2D GeneratePeacefulPatchTexture(int hotspotIndex, int size = 320)
         {
             Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, true);
             tex.name = hotspotIndex == 0 ? "Peaceful_Boat" : hotspotIndex == 1 ? "Peaceful_BridgeTop" : "Peaceful_SlopeCart";
             tex.wrapMode = TextureWrapMode.Clamp;
-            tex.filterMode = FilterMode.Bilinear;
+            tex.filterMode = FilterMode.Trilinear;
 
             Color silkWarm = new Color(0.922f, 0.875f, 0.761f, 1f);
             Color jadeCalm = new Color(0.560f, 0.675f, 0.635f, 1f);
@@ -314,7 +343,6 @@ namespace QingmingTransitionDemo
                     float n = ValueNoise2D(u * 12f, v * 12f, 41 + hotspotIndex * 7);
                     Color bg = Color.Lerp(silkWarm, jadeCalm, 0.26f + 0.14f * (1f - v) + (n - 0.5f) * 0.14f);
 
-                    // Subtle golden peaceful halo ring
                     float halo = Mathf.Exp(-Mathf.Pow((r - 0.60f) / 0.055f, 2f));
                     bg = Color.Lerp(bg, goldAccent, halo * 0.32f);
 
@@ -324,30 +352,97 @@ namespace QingmingTransitionDemo
 
             if (hotspotIndex == 0)
             {
-                // Peaceful lowered-mast boat gliding smoothly on gentle water lines
-                DrawLine(pixels, size, size, 0.18f, 0.32f, 0.82f, 0.32f, 3.0f, jadeCalm, 0.85f);
-                DrawLine(pixels, size, size, 0.24f, 0.26f, 0.76f, 0.26f, 2.5f, inkSoft, 0.35f);
-                DrawLine(pixels, size, size, 0.28f, 0.44f, 0.72f, 0.44f, 16f, timber, 0.92f);
-                DrawLine(pixels, size, size, 0.32f, 0.49f, 0.68f, 0.49f, 8f, goldAccent, 0.65f);
-                // Mast laid flat safely
-                DrawLine(pixels, size, size, 0.30f, 0.52f, 0.74f, 0.53f, 5f, inkSoft, 0.90f);
+                DrawLine(pixels, size, size, 0.18f, 0.32f, 0.82f, 0.32f, 3.8f, jadeCalm, 0.85f);
+                DrawLine(pixels, size, size, 0.24f, 0.26f, 0.76f, 0.26f, 3.0f, inkSoft, 0.35f);
+                DrawLine(pixels, size, size, 0.28f, 0.44f, 0.72f, 0.44f, 20f, timber, 0.92f);
+                DrawLine(pixels, size, size, 0.32f, 0.49f, 0.68f, 0.49f, 10f, goldAccent, 0.65f);
+                DrawLine(pixels, size, size, 0.30f, 0.52f, 0.74f, 0.53f, 6f, inkSoft, 0.90f);
             }
             else if (hotspotIndex == 1)
             {
-                // Peaceful orderly parting lanes across the bridge crest
-                DrawLine(pixels, size, size, 0.16f, 0.40f, 0.84f, 0.40f, 10f, timber, 0.85f);
-                DrawLine(pixels, size, size, 0.20f, 0.48f, 0.80f, 0.48f, 3f, goldAccent, 0.65f);
-                // Two orderly silhouettes moving apart calmly
+                DrawLine(pixels, size, size, 0.16f, 0.40f, 0.84f, 0.40f, 12f, timber, 0.85f);
+                DrawLine(pixels, size, size, 0.20f, 0.48f, 0.80f, 0.48f, 3.6f, goldAccent, 0.65f);
                 DrawFilledRect(pixels, size, size, 0.31f, 0.45f, 0.08f, 0.16f, inkSoft, 0.82f);
                 DrawFilledRect(pixels, size, size, 0.61f, 0.45f, 0.08f, 0.16f, inkSoft, 0.82f);
             }
             else
             {
-                // Peaceful steady cart rolling gently down the slope
-                DrawLine(pixels, size, size, 0.18f, 0.34f, 0.82f, 0.56f, 9f, timber, 0.82f);
+                DrawLine(pixels, size, size, 0.18f, 0.34f, 0.82f, 0.56f, 11f, timber, 0.82f);
                 DrawFilledRect(pixels, size, size, 0.42f, 0.49f, 0.18f, 0.13f, timber, 0.92f);
                 DrawSoftDisc(pixels, size, size, 0.46f, 0.47f, 0.045f, 0.045f, inkSoft, 0.92f);
                 DrawSoftDisc(pixels, size, size, 0.57f, 0.51f, 0.045f, 0.045f, inkSoft, 0.92f);
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(true, false);
+            return tex;
+        }
+
+        public static Texture2D GenerateOriginalDetailCropTexture(int hotspotIndex, int size = 320)
+        {
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, true);
+            tex.name = hotspotIndex == 0 ? "DetailCrop_Boat" : hotspotIndex == 1 ? "DetailCrop_BridgeTop" : "DetailCrop_SlopeCart";
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+
+            Color silk = new Color(0.890f, 0.825f, 0.695f, 1f);
+            Color silkEdge = new Color(0.765f, 0.682f, 0.535f, 1f);
+            Color river = new Color(0.585f, 0.665f, 0.648f, 1f);
+            Color timber = new Color(0.525f, 0.388f, 0.258f, 1f);
+            Color ink = new Color(0.220f, 0.185f, 0.155f, 1f);
+            Color vermilion = new Color(0.745f, 0.215f, 0.145f, 1f);
+
+            Color[] pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float v = (float)y / (size - 1);
+                for (int x = 0; x < size; x++)
+                {
+                    float u = (float)x / (size - 1);
+                    float n = ValueNoise2D(u * 18f, v * 18f, 200 + hotspotIndex * 11);
+                    float edge = Mathf.Min(Mathf.Min(u, 1f - u), Mathf.Min(v, 1f - v));
+                    Color c = Color.Lerp(silkEdge, silk, SmoothRange(0f, 0.18f, edge) * (0.65f + (n - 0.5f) * 0.4f));
+
+                    if (hotspotIndex == 0 && v < 0.45f)
+                    {
+                        c = Color.Lerp(c, river, 0.55f);
+                    }
+                    if (edge < 0.02f)
+                    {
+                        c = Color.Lerp(ink, silkEdge, 0.35f);
+                    }
+                    pixels[y * size + x] = c;
+                }
+            }
+
+            if (hotspotIndex == 0)
+            {
+                // Arch curve above, boat with tall leaning mast threatening collision
+                DrawLine(pixels, size, size, 0.06f, 0.62f, 0.56f, 0.90f, 14f, timber, 0.9f);
+                DrawLine(pixels, size, size, 0.06f, 0.57f, 0.56f, 0.85f, 4f, ink, 0.85f);
+                DrawBoatSilhouette(pixels, size, size, 0.56f, 0.30f, 0.58f, 0.24f, timber, ink, true);
+                DrawRing(pixels, size, size, 0.40f, 0.72f, 0.12f, 0.12f, 0.014f, vermilion, 0.85f);
+            }
+            else if (hotspotIndex == 1)
+            {
+                // Narrow bridge crest: sedan chair vs horseman standoff
+                DrawLine(pixels, size, size, 0.06f, 0.36f, 0.94f, 0.36f, 16f, timber, 0.88f);
+                DrawLine(pixels, size, size, 0.06f, 0.42f, 0.94f, 0.42f, 3f, ink, 0.75f);
+                DrawFilledRect(pixels, size, size, 0.16f, 0.40f, 0.24f, 0.26f, ink, 0.85f);
+                DrawLine(pixels, size, size, 0.10f, 0.46f, 0.46f, 0.46f, 4f, timber, 0.95f);
+                DrawFilledRect(pixels, size, size, 0.60f, 0.40f, 0.22f, 0.16f, timber, 0.92f);
+                DrawSoftDisc(pixels, size, size, 0.66f, 0.62f, 0.055f, 0.055f, ink, 0.88f);
+                DrawRing(pixels, size, size, 0.50f, 0.50f, 0.14f, 0.14f, 0.014f, vermilion, 0.85f);
+            }
+            else
+            {
+                // Steep approach slope: overloaded cart slipping downhill
+                DrawLine(pixels, size, size, 0.06f, 0.22f, 0.94f, 0.66f, 18f, timber, 0.85f);
+                DrawLine(pixels, size, size, 0.06f, 0.28f, 0.94f, 0.72f, 3f, ink, 0.80f);
+                DrawFilledRect(pixels, size, size, 0.36f, 0.45f, 0.28f, 0.20f, timber, 0.92f);
+                DrawSoftDisc(pixels, size, size, 0.42f, 0.41f, 0.065f, 0.065f, ink, 0.92f);
+                DrawSoftDisc(pixels, size, size, 0.58f, 0.49f, 0.065f, 0.065f, ink, 0.92f);
+                DrawRing(pixels, size, size, 0.50f, 0.50f, 0.16f, 0.16f, 0.014f, vermilion, 0.85f);
             }
 
             tex.SetPixels(pixels);
@@ -424,7 +519,6 @@ namespace QingmingTransitionDemo
                         }
                         else
                         {
-                            // Subtle aged ink fill behind the "安" Text label
                             alpha = 0.86f - (n > 0.80f ? 0.22f : 0.04f);
                         }
                     }
@@ -551,27 +645,26 @@ namespace QingmingTransitionDemo
         {
             DrawFilledRect(pixels, w, h, u, v, uw, vh * 0.65f, wall, 0.90f);
             DrawFilledRect(pixels, w, h, u - 0.005f, v + vh * 0.62f, uw + 0.010f, vh * 0.34f, roof, 0.92f);
-            DrawLine(pixels, w, h, u - 0.006f, v + vh * 0.96f, u + uw + 0.006f, v + vh * 0.96f, 2.5f, ink, 0.80f);
-            DrawLine(pixels, w, h, u, v, u + uw, v, 2f, ink, 0.72f);
-            DrawLine(pixels, w, h, u, v, u, v + vh * 0.65f, 2f, ink, 0.70f);
-            DrawLine(pixels, w, h, u + uw, v, u + uw, v + vh * 0.65f, 2f, ink, 0.70f);
+            DrawLine(pixels, w, h, u - 0.006f, v + vh * 0.96f, u + uw + 0.006f, v + vh * 0.96f, 4f, ink, 0.80f);
+            DrawLine(pixels, w, h, u, v, u + uw, v, 3f, ink, 0.72f);
+            DrawLine(pixels, w, h, u, v, u, v + vh * 0.65f, 3f, ink, 0.70f);
+            DrawLine(pixels, w, h, u + uw, v, u + uw, v + vh * 0.65f, 3f, ink, 0.70f);
         }
 
         private static void DrawBoatSilhouette(Color[] pixels, int w, int h, float u, float v, float uw, float vh, Color timber, Color ink, bool raisedMast)
         {
-            DrawLine(pixels, w, h, u - uw * 0.5f, v + vh * 0.25f, u - uw * 0.28f, v - vh * 0.2f, 9f, timber, 0.92f);
-            DrawLine(pixels, w, h, u - uw * 0.28f, v - vh * 0.2f, u + uw * 0.30f, v - vh * 0.2f, 11f, timber, 0.94f);
-            DrawLine(pixels, w, h, u + uw * 0.30f, v - vh * 0.2f, u + uw * 0.5f, v + vh * 0.28f, 9f, timber, 0.92f);
+            DrawLine(pixels, w, h, u - uw * 0.5f, v + vh * 0.25f, u - uw * 0.28f, v - vh * 0.2f, 15f, timber, 0.92f);
+            DrawLine(pixels, w, h, u - uw * 0.28f, v - vh * 0.2f, u + uw * 0.30f, v - vh * 0.2f, 18f, timber, 0.94f);
+            DrawLine(pixels, w, h, u + uw * 0.30f, v - vh * 0.2f, u + uw * 0.5f, v + vh * 0.28f, 15f, timber, 0.92f);
             DrawFilledRect(pixels, w, h, u - uw * 0.22f, v - vh * 0.05f, uw * 0.44f, vh * 0.52f, Color.Lerp(timber, ink, 0.18f), 0.86f);
             if (raisedMast)
             {
-                // Tilted mast threatening the bridge arch
-                DrawLine(pixels, w, h, u + uw * 0.08f, v + vh * 0.35f, u - uw * 0.36f, v + vh * 2.55f, 4.5f, ink, 0.92f);
-                DrawLine(pixels, w, h, u - uw * 0.34f, v + vh * 2.45f, u + uw * 0.32f, v + vh * 0.40f, 1.8f, ink, 0.65f);
+                DrawLine(pixels, w, h, u + uw * 0.08f, v + vh * 0.35f, u - uw * 0.36f, v + vh * 2.55f, 7.5f, ink, 0.92f);
+                DrawLine(pixels, w, h, u - uw * 0.34f, v + vh * 2.45f, u + uw * 0.32f, v + vh * 0.40f, 3f, ink, 0.65f);
             }
             else
             {
-                DrawLine(pixels, w, h, u - uw * 0.25f, v + vh * 0.50f, u + uw * 0.25f, v + vh * 0.55f, 3f, ink, 0.72f);
+                DrawLine(pixels, w, h, u - uw * 0.25f, v + vh * 0.50f, u + uw * 0.25f, v + vh * 0.55f, 5f, ink, 0.72f);
             }
         }
     }

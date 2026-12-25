@@ -1,19 +1,23 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
 namespace QingmingTransitionDemo
 {
     /// <summary>
-    /// Handles left-drag panning and smooth mouse-wheel cursor-anchored zooming on the 4:1 scroll canvas,
-    /// with strict viewport boundary clamping so white margins never appear.
+    /// Handles left-drag panning, smooth cursor-anchored wheel zooming, multi-slice high-res scroll stitching,
+    /// viewport resize re-clamping, and hotspot marker counter-scale synchronization.
     /// </summary>
     public class ScrollMapViewer : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IScrollHandler, IPointerClickHandler
     {
+        private const float MaxFrameDt = 1f / 30f;
+
         [Header("视口与内容节点")]
         [SerializeField] private RectTransform viewportRect;
         [SerializeField] private RectTransform contentRect;
         [SerializeField] private UnityEngine.UI.Image scrollMapImage;
+        [SerializeField] private RectTransform slicesContainer;
 
         [Header("缩放与阻尼参数")]
         [SerializeField] private float minZoom = 1.0f;
@@ -29,6 +33,8 @@ namespace QingmingTransitionDemo
         private Vector2 targetAnchoredPos;
         private Vector2 lastZoomFocusViewportLocal;
         private bool hasPendingZoomFocus;
+        private IReadOnlyList<ScrollHotspotItem> linkedHotspots;
+        private readonly List<UnityEngine.UI.Image> runtimeSliceImages = new List<UnityEngine.UI.Image>();
 
         public event Action BackgroundClicked;
 
@@ -54,7 +60,8 @@ namespace QingmingTransitionDemo
 
             if (hasPendingZoomFocus || Mathf.Abs(currentScale - targetScale) > 0.0005f)
             {
-                float lerpFactor = 1f - Mathf.Exp(-zoomSmoothSpeed * Time.unscaledDeltaTime);
+                float dt = Mathf.Min(Time.unscaledDeltaTime, MaxFrameDt);
+                float lerpFactor = 1f - Mathf.Exp(-zoomSmoothSpeed * dt);
                 float nextScale = Mathf.Lerp(currentScale, targetScale, lerpFactor);
                 if (Mathf.Abs(nextScale - targetScale) < 0.0008f)
                 {
@@ -62,7 +69,6 @@ namespace QingmingTransitionDemo
                     hasPendingZoomFocus = false;
                 }
 
-                // Keep the pixel directly under the mouse cursor fixed during smooth zoom
                 Vector2 contentLocalAtCursor = (lastZoomFocusViewportLocal - contentRect.anchoredPosition) / Mathf.Max(currentScale, 0.001f);
                 Vector2 newAnchoredPos = lastZoomFocusViewportLocal - contentLocalAtCursor * nextScale;
 
@@ -70,6 +76,47 @@ namespace QingmingTransitionDemo
                 targetAnchoredPos = ClampAnchoredPosition(newAnchoredPos, currentScale);
                 contentRect.localScale = Vector3.one * currentScale;
                 contentRect.anchoredPosition = targetAnchoredPos;
+                SyncHotspotMarkerScales();
+            }
+        }
+
+        private void OnRectTransformDimensionsChange()
+        {
+            if (contentRect == null || !isActiveAndEnabled)
+            {
+                return;
+            }
+
+            float minZ = EffectiveMinZoom;
+            if (currentScale < minZ)
+            {
+                currentScale = minZ;
+                targetScale = Mathf.Max(targetScale, minZ);
+                contentRect.localScale = Vector3.one * currentScale;
+            }
+            targetAnchoredPos = ClampAnchoredPosition(contentRect.anchoredPosition, currentScale);
+            contentRect.anchoredPosition = targetAnchoredPos;
+            SyncHotspotMarkerScales();
+        }
+
+        public void SetHotspotsForScaleSync(IReadOnlyList<ScrollHotspotItem> hotspots)
+        {
+            linkedHotspots = hotspots;
+            SyncHotspotMarkerScales();
+        }
+
+        private void SyncHotspotMarkerScales()
+        {
+            if (linkedHotspots == null)
+            {
+                return;
+            }
+            for (int i = 0; i < linkedHotspots.Count; i++)
+            {
+                if (linkedHotspots[i] != null)
+                {
+                    linkedHotspots[i].UpdateMarkerScaleForZoom(currentScale);
+                }
             }
         }
 
@@ -87,6 +134,7 @@ namespace QingmingTransitionDemo
                 targetScale = currentScale;
                 targetAnchoredPos = ClampAnchoredPosition(contentRect.anchoredPosition, currentScale);
                 contentRect.anchoredPosition = targetAnchoredPos;
+                SyncHotspotMarkerScales();
             }
         }
 
@@ -95,6 +143,94 @@ namespace QingmingTransitionDemo
             if (scrollMapImage != null && sprite != null)
             {
                 scrollMapImage.sprite = sprite;
+                scrollMapImage.enabled = true;
+            }
+            ClearRuntimeSlices();
+        }
+
+        public void ApplyScrollSlices(Sprite[] slices, Sprite fallbackSingle)
+        {
+            bool hasValidSlices = false;
+            if (slices != null && slices.Length > 0)
+            {
+                for (int i = 0; i < slices.Length; i++)
+                {
+                    if (slices[i] != null)
+                    {
+                        hasValidSlices = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!hasValidSlices || slicesContainer == null)
+            {
+                ClearRuntimeSlices();
+                if (fallbackSingle != null)
+                {
+                    ApplyScrollSprite(fallbackSingle);
+                }
+                return;
+            }
+
+            if (scrollMapImage != null)
+            {
+                scrollMapImage.enabled = false;
+            }
+
+            ClearRuntimeSlices();
+
+            // Count non-null slices preserving order
+            List<Sprite> valid = new List<Sprite>();
+            for (int i = 0; i < slices.Length; i++)
+            {
+                if (slices[i] != null)
+                {
+                    valid.Add(slices[i]);
+                }
+            }
+
+            int count = valid.Count;
+            for (int i = 0; i < count; i++)
+            {
+                GameObject sliceGO = new GameObject($"ScrollSlice_{i:00}", typeof(RectTransform));
+                sliceGO.transform.SetParent(slicesContainer, false);
+                RectTransform rt = sliceGO.GetComponent<RectTransform>();
+                rt.anchorMin = new Vector2((float)i / count, 0f);
+                rt.anchorMax = new Vector2((float)(i + 1) / count, 1f);
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+
+                UnityEngine.UI.Image img = sliceGO.AddComponent<UnityEngine.UI.Image>();
+                img.sprite = valid[i];
+                img.color = Color.white;
+                img.preserveAspect = false;
+                img.raycastTarget = false;
+                runtimeSliceImages.Add(img);
+            }
+        }
+
+        private void ClearRuntimeSlices()
+        {
+            for (int i = 0; i < runtimeSliceImages.Count; i++)
+            {
+                if (runtimeSliceImages[i] != null)
+                {
+                    Destroy(runtimeSliceImages[i].gameObject);
+                }
+            }
+            runtimeSliceImages.Clear();
+
+            if (slicesContainer != null)
+            {
+                for (int i = slicesContainer.childCount - 1; i >= 0; i--)
+                {
+                    Transform child = slicesContainer.GetChild(i);
+                    if (child != null && Application.isPlaying)
+                    {
+                        Destroy(child.gameObject);
+                    }
+                }
             }
         }
 
@@ -113,6 +249,7 @@ namespace QingmingTransitionDemo
 
             contentRect.localScale = Vector3.one * currentScale;
             contentRect.anchoredPosition = ClampAnchoredPosition(Vector2.zero, currentScale);
+            SyncHotspotMarkerScales();
         }
 
         public void SetTransformImmediate(Vector2 anchoredPos, float scale)
@@ -128,6 +265,19 @@ namespace QingmingTransitionDemo
             targetAnchoredPos = ClampAnchoredPosition(anchoredPos, currentScale);
             contentRect.localScale = Vector3.one * currentScale;
             contentRect.anchoredPosition = targetAnchoredPos;
+            SyncHotspotMarkerScales();
+        }
+
+        public Vector2 ComputeAnchoredPositionForNormalizedU(float normalizedU, float scale)
+        {
+            if (contentRect == null)
+            {
+                return Vector2.zero;
+            }
+
+            float localX = (Mathf.Clamp01(normalizedU) - 0.5f) * contentRect.rect.width;
+            Vector2 desired = new Vector2(-localX * scale, 0f);
+            return ClampAnchoredPosition(desired, scale);
         }
 
         public Vector2 ComputeCenteredAnchoredPosition(RectTransform targetOnContent, float scale)
@@ -256,6 +406,7 @@ namespace QingmingTransitionDemo
         {
             if (interactionEnabled && !eventData.dragging && eventData.button == PointerEventData.InputButton.Left)
             {
+                QingmingInputBridge.ClearSelectedUI();
                 BackgroundClicked?.Invoke();
             }
         }
