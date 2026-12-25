@@ -31,6 +31,9 @@ namespace QingmingTransitionDemo
         [SerializeField] private bool enableHeadBob = true;
         [SerializeField] private float headBobAmplitude = 0.032f;
         [SerializeField] private float headBobFrequency = 8.5f;
+        [SerializeField] private bool enableIdleBreathing = true;
+        [SerializeField] private float idleBreathAmplitude = 0.012f;
+        [SerializeField] private float idleBreathSpeed = 1.45f;
 
         private CharacterController characterController;
         private bool controlEnabled;
@@ -132,6 +135,10 @@ namespace QingmingTransitionDemo
                 else
                 {
                     headBobTimer = 0f;
+                    if (enableIdleBreathing && characterController.isGrounded)
+                    {
+                        targetY += Mathf.Sin(Time.time * idleBreathSpeed) * idleBreathAmplitude;
+                    }
                 }
 
                 Vector3 lp = cameraPivot.localPosition;
@@ -191,7 +198,7 @@ namespace QingmingTransitionDemo
             characterController.enabled = prevEnabled;
         }
 
-        public IEnumerator PlayArrivalPushCoroutine(float duration, float pushDistance, float pitchUpDegrees, AnimationCurve curve, float startFovOffset = 0f)
+        public IEnumerator PlayArrivalPushCoroutine(float duration, float pushDistance, float pitchUpDegrees, AnimationCurve curve, float startFovOffset = 0f, float startRollDegrees = 0f)
         {
             if (playerCamera == null)
             {
@@ -200,7 +207,7 @@ namespace QingmingTransitionDemo
 
             float safeDuration = Mathf.Max(0.05f, duration);
             Vector3 startPos = new Vector3(0f, 0f, -Mathf.Abs(pushDistance));
-            Quaternion startRot = Quaternion.Euler(Mathf.Abs(pitchUpDegrees), 0f, 0f);
+            Quaternion startRot = Quaternion.Euler(Mathf.Abs(pitchUpDegrees), 0f, startRollDegrees);
             float startFov = baseFov + startFovOffset;
 
             playerCamera.transform.localPosition = startPos;
@@ -212,7 +219,8 @@ namespace QingmingTransitionDemo
             {
                 elapsed += Mathf.Min(Time.unscaledDeltaTime, MaxFrameDt);
                 float t = Mathf.Clamp01(elapsed / safeDuration);
-                float eased = curve != null ? curve.Evaluate(t) : Mathf.SmoothStep(0f, 1f, t);
+                // Smooth exponential ease-out gives AAA dolly-camera weight without abrupt stops
+                float eased = curve != null ? curve.Evaluate(t) : (1f - Mathf.Pow(1f - t, 3.0f));
 
                 playerCamera.transform.localPosition = Vector3.LerpUnclamped(startPos, Vector3.zero, eased);
                 playerCamera.transform.localRotation = Quaternion.SlerpUnclamped(startRot, Quaternion.identity, eased);

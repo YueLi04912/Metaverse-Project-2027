@@ -43,6 +43,10 @@ namespace QingmingTransitionDemo
         private static readonly int OutlineColorId = Shader.PropertyToID("_OutlineColor");
         private static readonly int OutlineOpacityId = Shader.PropertyToID("_OutlineOpacity");
         private static readonly int OutlineThicknessId = Shader.PropertyToID("_OutlineThickness");
+        private static readonly int TransitionBlurId = Shader.PropertyToID("_TransitionBlur");
+        private static readonly int TransitionVeilId = Shader.PropertyToID("_TransitionVeil");
+        private static readonly int OutlineEmphasisId = Shader.PropertyToID("_OutlineEmphasis");
+        private static readonly int BlurCenterUVId = Shader.PropertyToID("_BlurCenterUV");
 
         [Header("1. 持久化配置与可替换美术/音效槽位")]
         [SerializeField] private QingmingDemoConfig demoConfig;
@@ -115,10 +119,11 @@ namespace QingmingTransitionDemo
 
         [Header("7. 转场风格对比与一气呵成时间轴")]
         [SerializeField] private InkTransitionStyle transitionStyle = InkTransitionStyle.PortalMatchCut;
-        [SerializeField] private float portalEnterDuration = 1.65f;
-        [Range(0.1f, 0.5f)] [SerializeField] private float portalEnterOpenStartRatio = 0.22f;
+        [SerializeField] private float portalEnterDuration = 2.35f;
+        [Range(0.1f, 0.45f)] [SerializeField] private float portalEnterOpenStartRatio = 0.18f;
+        [Range(0.55f, 0.90f)] [SerializeField] private float portalEnterOpenEndRatio = 0.72f;
         [SerializeField] private float portalEnterTargetZoom = 3.8f;
-        [SerializeField] private float portalExitDuration = 1.35f;
+        [SerializeField] private float portalExitDuration = 1.55f;
         [SerializeField] private float portalExitStartZoom = 3.3f;
         [SerializeField] private float enterDiveDuration = 1.5f;
         [Range(0.4f, 0.95f)] [SerializeField] private float enterInkStartRatio = 0.72f;
@@ -487,6 +492,19 @@ namespace QingmingTransitionDemo
                 if (targetMat.HasProperty(OutlineOpacityId)) targetMat.SetFloat(OutlineOpacityId, enableInkOutline ? inkOutlineOpacity : 0f);
                 if (targetMat.HasProperty(OutlineThicknessId)) targetMat.SetFloat(OutlineThicknessId, inkOutlineThickness);
             }
+            SetOpticalBridgeParams(0f, 0f, 0f, new Vector2(0.5f, 0.5f));
+        }
+
+        private void SetOpticalBridgeParams(float blur, float veil, float outlineEmphasis, Vector2 blurCenterUV)
+        {
+            if (inkOutlineQuadRenderer == null) return;
+            Material targetMat = runtimeOutlineMat != null ? runtimeOutlineMat : inkOutlineQuadRenderer.sharedMaterial;
+            if (targetMat == null) return;
+
+            if (targetMat.HasProperty(TransitionBlurId)) targetMat.SetFloat(TransitionBlurId, Mathf.Clamp01(blur));
+            if (targetMat.HasProperty(TransitionVeilId)) targetMat.SetFloat(TransitionVeilId, Mathf.Clamp01(veil));
+            if (targetMat.HasProperty(OutlineEmphasisId)) targetMat.SetFloat(OutlineEmphasisId, Mathf.Clamp01(outlineEmphasis));
+            if (targetMat.HasProperty(BlurCenterUVId)) targetMat.SetVector(BlurCenterUVId, new Vector4(blurCenterUV.x, blurCenterUV.y, 0f, 0f));
         }
 
         private void ApplyScrollMedia()
@@ -607,10 +625,11 @@ namespace QingmingTransitionDemo
             if (scrollMapViewer != null)
             {
                 scrollMapViewer.SetViewportBackdropVisible(true);
-                scrollMapViewer.SetPortalShaderParams(0f, new Vector2(0.55f, 0.5f), 1.2f, 0f, active: false);
+                scrollMapViewer.SetPortalShaderParams(0f, new Vector2(0.55f, 0.5f), new Vector2(0.5f, 0.5f), 0f, active: false);
                 scrollMapViewer.SetInteractionEnabled(true);
                 scrollMapViewer.ResetViewImmediate();
             }
+            SetOpticalBridgeParams(0f, 0f, 0f, new Vector2(0.5f, 0.5f));
             SetScrollChromeAndMarkersAlpha(1f);
 
             if (playerController != null)
@@ -861,7 +880,8 @@ namespace QingmingTransitionDemo
         }
 
         /// <summary>
-        /// Scheme 3 (Default): Zero-black-screen Wet-Ink Portal Dissolve + 2.5D perspective & radial zoom-blur + Match-Cut 3D glide.
+        /// Scheme 3 AAA Upgrade: Continuous zero-black-screen dive with screen-space feathered ink/gold portal,
+        /// synchronized 2D+3D radial speed blur, golden Xuan-paper mist veil, and dynamic thick-to-fine brush outlines.
         /// </summary>
         private IEnumerator Enter3DPortalRoutine(ScrollHotspotItem hotspot)
         {
@@ -876,11 +896,13 @@ namespace QingmingTransitionDemo
                 scrollMapViewer.SetViewportBackdropVisible(false);
             }
 
-            // Immediately turn on live 3D camera directly beneath the dissolving 2D scroll canvas
+            // Activate live 3D scene immediately underneath, wrapped initially in golden Xuan-paper mist + radial rush + bold brush lines
             if (camera3D != null) camera3D.enabled = true;
             if (listener3D != null) listener3D.enabled = true;
             if (scrollBackdropCamera != null) scrollBackdropCamera.enabled = false;
             if (listener2D != null) listener2D.enabled = false;
+
+            SetOpticalBridgeParams(blur: 0.90f, veil: 0.92f, outlineEmphasis: 1.0f, new Vector2(0.5f, 0.5f));
 
             Coroutine pushCoroutine = null;
             if (playerController != null)
@@ -889,18 +911,19 @@ namespace QingmingTransitionDemo
                 playerController.TeleportAndAim(hotspot.SpawnPoint, hotspot.LookAtTarget);
                 playerController.SetCursorLocked(true);
                 pushCoroutine = StartCoroutine(playerController.PlayArrivalPushCoroutine(
-                    Mathf.Max(portalEnterDuration + 0.25f, arrivalPushDuration),
-                    Mathf.Max(arrivalPushDistance, 1.35f),
-                    Mathf.Max(arrivalPitchUpDegrees, 3.5f),
-                    cameraPushCurve,
-                    startFovOffset: 7.0f));
+                    Mathf.Max(portalEnterDuration + 0.35f, arrivalPushDuration),
+                    Mathf.Max(arrivalPushDistance, 2.35f),
+                    Mathf.Max(arrivalPitchUpDegrees, 4.2f),
+                    new AnimationCurve(new Keyframe(0f, 0f, 0.2f, 1.8f), new Keyframe(1f, 1f, 0.0f, 0f)),
+                    startFovOffset: 12.0f,
+                    startRollDegrees: 1.6f));
             }
 
             if (audioController != null)
             {
                 audioController.PlayBrushDip();
                 audioController.Fade3DAmbience(1.0f, portalEnterDuration);
-                audioController.FadeScrollBgm(0.18f, portalEnterDuration);
+                audioController.FadeScrollBgm(0.16f, portalEnterDuration);
             }
 
             Vector2 startPos = scrollMapViewer != null ? scrollMapViewer.CurrentAnchoredPosition : Vector2.zero;
@@ -912,45 +935,68 @@ namespace QingmingTransitionDemo
             Vector2 originScrollUV = hotspot.NormalizedScrollUV;
 
             float elapsed = 0f;
-            float safeDur = Mathf.Max(0.4f, portalEnterDuration);
+            float safeDur = Mathf.Max(0.6f, portalEnterDuration);
+            float openSpan = Mathf.Max(0.2f, portalEnterOpenEndRatio - portalEnterOpenStartRatio);
+            bool scrollHidden = false;
+
             while (elapsed < safeDur)
             {
                 elapsed += Mathf.Min(Time.unscaledDeltaTime, MaxFrameDt);
                 float t = Mathf.Clamp01(elapsed / safeDur);
 
-                // Fade 2D header & hotspot labels out quickly in the first 22%
-                float uiAlpha = 1f - Mathf.Clamp01(t / 0.22f);
-                SetScrollChromeAndMarkersAlpha(uiAlpha);
+                // Fade 2D chrome & hotspot labels smoothly during initial buildup
+                SetScrollChromeAndMarkersAlpha(1f - Mathf.Clamp01(t / 0.20f));
 
-                // Accelerate 2D painting zoom straight toward the hotspot
+                // Smooth continuous accelerating dive for the 2D silk painting
                 float diveEased = zoomDiveCurve != null ? zoomDiveCurve.Evaluate(t) : t;
-                if (scrollMapViewer != null)
+                Vector2 originScreenUV = new Vector2(0.5f, 0.5f);
+                if (scrollMapViewer != null && !scrollHidden)
                 {
                     scrollMapViewer.SetTransformImmediate(
                         Vector2.LerpUnclamped(startPos, targetPos, diveEased),
                         Mathf.LerpUnclamped(startScale, targetScale, diveEased));
+                    originScreenUV = scrollMapViewer.GetTargetScreenUV(hotspot.FocusRect);
 
-                    float maxR = scrollMapViewer.ComputeMaxVisibleScrollRadius(originScrollUV);
-                    float portalT = Mathf.Clamp01((t - portalEnterOpenStartRatio) / Mathf.Max(0.1f, 1f - portalEnterOpenStartRatio));
+                    // Constant-velocity screen-space portal sweep (zero jump-cut snap!)
+                    float portalT = Mathf.Clamp01((t - portalEnterOpenStartRatio) / openSpan);
                     float portalEased = Mathf.SmoothStep(0f, 1f, portalT);
-                    // Bell-shaped radial blur & perspective plunge peaking as the portal tears open
-                    float diveWarp = Mathf.Sin(t * Mathf.PI) * 0.92f;
+                    float diveWarp = Mathf.Sin(Mathf.Clamp01(t / portalEnterOpenEndRatio) * Mathf.PI) * 0.88f;
+                    scrollMapViewer.SetPortalShaderParams(portalEased, originScrollUV, originScreenUV, diveWarp, active: true);
 
-                    scrollMapViewer.SetPortalShaderParams(portalEased, originScrollUV, maxR, diveWarp, active: true);
+                    if (portalT >= 1f)
+                    {
+                        scrollHidden = true;
+                        scrollMapViewer.SetPortalShaderParams(0f, originScrollUV, new Vector2(0.5f, 0.5f), 0f, active: false);
+                        scrollMapViewer.SetViewportBackdropVisible(true);
+                        SetScrollChromeAndMarkersAlpha(1f);
+                        if (scrollCanvas != null) scrollCanvas.gameObject.SetActive(false);
+                    }
                 }
+
+                // Synchronized 3D Optical Bridge: mist clears, radial blur settles, brush lines refine to silk hairlines
+                float settleT = Mathf.Clamp01((t - 0.34f) / 0.66f);
+                float smoothSettle = 1f - Mathf.Pow(1f - settleT, 2.4f);
+                float bridgeBlur = Mathf.Lerp(0.90f, 0f, smoothSettle);
+                float bridgeVeil = Mathf.Lerp(0.92f, 0f, Mathf.Pow(smoothSettle, 0.85f));
+                float brushEmphasis = Mathf.Lerp(1.0f, 0f, smoothSettle);
+                SetOpticalBridgeParams(bridgeBlur, bridgeVeil, brushEmphasis, originScreenUV);
 
                 yield return null;
             }
 
-            // Cleanly hide ScrollCanvas once portalProgress == 1 (already 100% transparent!)
-            if (scrollMapViewer != null)
+            // Guarantee crystal-clear final state
+            SetOpticalBridgeParams(0f, 0f, 0f, new Vector2(0.5f, 0.5f));
+            if (!scrollHidden)
             {
-                scrollMapViewer.SetPortalShaderParams(0f, originScrollUV, 1.2f, 0f, active: false);
-                scrollMapViewer.SetViewportBackdropVisible(true);
+                if (scrollMapViewer != null)
+                {
+                    scrollMapViewer.SetPortalShaderParams(0f, originScrollUV, new Vector2(0.5f, 0.5f), 0f, active: false);
+                    scrollMapViewer.SetViewportBackdropVisible(true);
+                }
+                SetScrollChromeAndMarkersAlpha(1f);
+                if (scrollCanvas != null) scrollCanvas.gameObject.SetActive(false);
             }
-            SetScrollChromeAndMarkersAlpha(1f);
 
-            if (scrollCanvas != null) scrollCanvas.gameObject.SetActive(false);
             if (hud3DCanvas != null) hud3DCanvas.gameObject.SetActive(true);
             if (dialogueAndRefUI != null)
             {
@@ -970,7 +1016,7 @@ namespace QingmingTransitionDemo
         }
 
         /// <summary>
-        /// Scheme 3 Reverse: Zero-black-screen inward silk painting seal over receding 3D view.
+        /// Scheme 3 Reverse AAA: 3D view recedes with soft radial blur & golden silk mist while the 2D painting gracefully wraps back inward.
         /// </summary>
         private IEnumerator ExitTo2DPortalRoutine()
         {
@@ -988,7 +1034,7 @@ namespace QingmingTransitionDemo
             {
                 playerController.SetControlEnabled(false);
                 playerController.SetCursorLocked(false);
-                pullRoutine = StartCoroutine(playerController.PlayExitPullBackCoroutine(portalExitDuration, 0.85f, 5.5f));
+                pullRoutine = StartCoroutine(playerController.PlayExitPullBackCoroutine(portalExitDuration, 1.15f, 8.0f));
             }
 
             if (audioController != null)
@@ -1008,20 +1054,19 @@ namespace QingmingTransitionDemo
                 ? scrollMapViewer.ComputeCenteredAnchoredPosition(activeHotspot.FocusRect, endScale)
                 : Vector2.zero;
 
-            // Prepare ScrollCanvas completely open (portalProgress = 1.0) right over the live 3D scene -> zero pop!
             if (scrollMapViewer != null)
             {
                 scrollMapViewer.SetInteractionEnabled(false);
                 scrollMapViewer.SetViewportBackdropVisible(false);
                 scrollMapViewer.SetTransformImmediate(startPos, startScale);
-                float maxR = scrollMapViewer.ComputeMaxVisibleScrollRadius(originScrollUV);
-                scrollMapViewer.SetPortalShaderParams(1f, originScrollUV, maxR, 0f, active: true);
+                Vector2 initialScreenUV = activeHotspot != null ? scrollMapViewer.GetTargetScreenUV(activeHotspot.FocusRect) : new Vector2(0.5f, 0.5f);
+                scrollMapViewer.SetPortalShaderParams(1f, originScrollUV, initialScreenUV, 0f, active: true);
             }
             SetScrollChromeAndMarkersAlpha(0f);
             if (scrollCanvas != null) scrollCanvas.gameObject.SetActive(true);
 
             float elapsed = 0f;
-            float safeDur = Mathf.Max(0.4f, portalExitDuration);
+            float safeDur = Mathf.Max(0.5f, portalExitDuration);
             float totalDur = safeDur + 0.35f;
             bool disabled3D = false;
 
@@ -1031,7 +1076,7 @@ namespace QingmingTransitionDemo
                 float sealT = Mathf.Clamp01(elapsed / safeDur);
                 float sealEased = Mathf.SmoothStep(0f, 1f, sealT);
 
-                float zoomT = Mathf.Clamp01((elapsed - 0.25f) / Mathf.Max(0.2f, totalDur - 0.25f));
+                float zoomT = Mathf.Clamp01((elapsed - 0.20f) / Mathf.Max(0.2f, totalDur - 0.20f));
                 float zoomEased = Mathf.SmoothStep(0f, 1f, zoomT);
 
                 if (scrollMapViewer != null)
@@ -1042,28 +1087,33 @@ namespace QingmingTransitionDemo
 
                     if (!disabled3D)
                     {
-                        float maxR = scrollMapViewer.ComputeMaxVisibleScrollRadius(originScrollUV);
+                        Vector2 originScreenUV = activeHotspot != null ? scrollMapViewer.GetTargetScreenUV(activeHotspot.FocusRect) : new Vector2(0.5f, 0.5f);
                         float portalProgress = 1f - sealEased;
-                        float diveWarp = Mathf.Sin(sealT * Mathf.PI) * 0.40f;
-                        scrollMapViewer.SetPortalShaderParams(portalProgress, originScrollUV, maxR, diveWarp, active: true);
+                        float diveWarp = Mathf.Sin(sealT * Mathf.PI) * 0.42f;
+                        scrollMapViewer.SetPortalShaderParams(portalProgress, originScrollUV, originScreenUV, diveWarp, active: true);
+
+                        // Ease 3D optical bridge smoothly UP as 2D painting closes in
+                        float rampUp = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(sealT / 0.65f));
+                        SetOpticalBridgeParams(rampUp * 0.58f, rampUp * 0.72f, rampUp * 0.90f, originScreenUV);
                     }
                 }
 
                 if (!disabled3D && sealT >= 1f)
                 {
                     disabled3D = true;
+                    SetOpticalBridgeParams(0f, 0f, 0f, new Vector2(0.5f, 0.5f));
                     SwitchCameraRig(use3D: false);
                     if (playerController != null) playerController.ResetCameraOffsets();
                     if (scrollMapViewer != null)
                     {
-                        scrollMapViewer.SetPortalShaderParams(0f, originScrollUV, 1.2f, 0f, active: false);
+                        scrollMapViewer.SetPortalShaderParams(0f, originScrollUV, new Vector2(0.5f, 0.5f), 0f, active: false);
                         scrollMapViewer.SetViewportBackdropVisible(true);
                     }
                 }
 
-                if (elapsed >= safeDur * 0.85f)
+                if (elapsed >= safeDur * 0.80f)
                 {
-                    float chromeT = Mathf.Clamp01((elapsed - safeDur * 0.85f) / 0.35f);
+                    float chromeT = Mathf.Clamp01((elapsed - safeDur * 0.80f) / 0.35f);
                     SetScrollChromeAndMarkersAlpha(chromeT);
                 }
 
@@ -1071,13 +1121,14 @@ namespace QingmingTransitionDemo
             }
 
             if (pullRoutine != null) StopCoroutine(pullRoutine);
+            SetOpticalBridgeParams(0f, 0f, 0f, new Vector2(0.5f, 0.5f));
             if (!disabled3D)
             {
                 SwitchCameraRig(use3D: false);
                 if (playerController != null) playerController.ResetCameraOffsets();
                 if (scrollMapViewer != null)
                 {
-                    scrollMapViewer.SetPortalShaderParams(0f, originScrollUV, 1.2f, 0f, active: false);
+                    scrollMapViewer.SetPortalShaderParams(0f, originScrollUV, new Vector2(0.5f, 0.5f), 0f, active: false);
                     scrollMapViewer.SetViewportBackdropVisible(true);
                 }
             }

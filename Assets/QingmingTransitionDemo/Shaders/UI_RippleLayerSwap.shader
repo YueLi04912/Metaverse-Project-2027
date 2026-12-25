@@ -59,7 +59,7 @@ Shader "UI/RippleLayerSwap"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma target 2.0
+            #pragma target 3.0
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
@@ -80,16 +80,17 @@ Shader "UI/RippleLayerSwap"
                 half4 color : COLOR;
                 float2 texcoord : TEXCOORD0;
                 float4 worldPosition : TEXCOORD1;
+                float4 screenPos : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
 
-            // Global portal dissolve uniforms driven by ScrollMapViewer so resolved patches dissolve in sync
+            // Global screen-space portal dissolve uniforms driven by ScrollMapViewer
             float _QingmingPortalActive;
             float _QingmingPortalProgress;
-            float4 _QingmingPortalParams; // xy = originScrollUV, z = maxRadius, w = rimSoftness
+            float4 _QingmingPortalParams; // xy = originScreenUV, z = screenAspect, w = rimSoftness
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _MainTex_ST;
@@ -189,6 +190,7 @@ Shader "UI/RippleLayerSwap"
 
                 output.worldPosition = input.positionOS;
                 output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                output.screenPos = ComputeScreenPos(output.positionCS);
                 output.texcoord = TRANSFORM_TEX(input.texcoord, _MainTex);
                 output.color = input.color * _Color;
                 return output;
@@ -224,30 +226,38 @@ Shader "UI/RippleLayerSwap"
                 half3 rgb = lerp(texColor.rgb, _RippleColor.rgb, saturate(ringAlpha));
                 half alpha = saturate(max(texColor.a * revealMask, ringAlpha * 0.85));
 
-                // Synchronized portal dissolve cut so resolved peaceful patches open cleanly with the scroll
+                // Match UI/InkPortalDissolve screen-space portal opening precisely
                 if (_QingmingPortalActive > 0.5 && _QingmingPortalProgress > 0.0001)
                 {
                     float pProg = saturate(_QingmingPortalProgress);
-                    float2 scrollUV = _PatchScrollUVRect.xy + (uv - 0.5) * _PatchScrollUVRect.zw;
-                    float aspect = max(_ScrollAspect, 0.5);
-                    float2 delta = float2((scrollUV.x - _QingmingPortalParams.x) * aspect, scrollUV.y - _QingmingPortalParams.y);
-                    float maxR = max(_QingmingPortalParams.z, 0.05);
-                    float rimSoft = max(_QingmingPortalParams.w, 0.02);
+                    float2 screenUV = input.screenPos.xy / max(input.screenPos.w, 0.0001);
+                    float2 sOrigin = saturate(_QingmingPortalParams.xy);
+                    float sAspect = max(_QingmingPortalParams.z, 0.25);
+                    float rimSoft = max(_QingmingPortalParams.w, 0.08);
 
-                    float2 pNoiseUV = delta * 9.0;
+                    float2 sDelta = float2((screenUV.x - sOrigin.x) * sAspect, screenUV.y - sOrigin.y);
+                    float2 c0 = (float2(0.0, 0.0) - sOrigin) * float2(sAspect, 1.0);
+                    float2 c1 = (float2(1.0, 0.0) - sOrigin) * float2(sAspect, 1.0);
+                    float2 c2 = (float2(0.0, 1.0) - sOrigin) * float2(sAspect, 1.0);
+                    float2 c3 = (float2(1.0, 1.0) - sOrigin) * float2(sAspect, 1.0);
+                    float maxScreenDist = max(max(length(c0), length(c1)), max(length(c2), length(c3)));
+
+                    float creep = _Time.y * 0.14;
+                    float2 pNoiseUV = sDelta * 6.5;
                     float2 pWarp = float2(
-                        PortalFbm4(pNoiseUV + float2(3.1, 7.4)),
-                        PortalFbm4(pNoiseUV + float2(11.7, 2.3))
+                        PortalFbm4(pNoiseUV + float2(3.1 + creep * 0.3, 7.4 - creep * 0.2)),
+                        PortalFbm4(pNoiseUV + float2(11.7 - creep * 0.2, 2.3 + creep * 0.3))
                     ) - 0.5;
-                    float pFbm = PortalFbm4(pNoiseUV + pWarp * 1.12);
-                    float pFiber = (PortalValueNoise(float2(delta.x * 16.0, delta.y * 88.0)) - 0.5) * 0.10;
-                    float pField = (length(delta) / maxR) + (pFbm - 0.5) * 0.34 + pFiber;
+                    float pFbm = PortalFbm4(pNoiseUV + pWarp * 1.15);
+                    float pFiber = (PortalValueNoise(float2(sDelta.x * 16.0, sDelta.y * 90.0)) - 0.5) * 0.08;
+                    float pField = (length(sDelta) / max(maxScreenDist, 0.0001)) + (pFbm - 0.5) * 0.28 + pFiber;
 
-                    float holeRadius = lerp(-0.24 - rimSoft, 1.24 + rimSoft, pProg);
-                    float survival = smoothstep(holeRadius - rimSoft * 0.45, holeRadius + rimSoft * 0.45, pField);
-                    float sumiRim = exp(-pow((pField - (holeRadius + rimSoft * 0.12)) / (rimSoft * 0.42), 2.0));
-                    rgb = lerp(rgb, half3(0.18, 0.15, 0.13), saturate(sumiRim * 0.72 * sin(pProg * 3.14159265)));
-                    alpha *= survival * (1.0 - smoothstep(0.96, 1.0, pProg));
+                    float holeRadius = lerp(-rimSoft * 0.55, 1.16 + rimSoft * 0.85, pProg);
+                    float survival = smoothstep(holeRadius - rimSoft * 0.65, holeRadius + rimSoft * 0.65, pField);
+                    float activeBell = sin(pProg * 3.14159265);
+                    float paperGlow = exp(-pow((pField - (holeRadius - rimSoft * 0.08)) / (rimSoft * 0.72), 2.0));
+                    rgb = lerp(rgb, half3(0.94, 0.89, 0.78), saturate(paperGlow * 0.62 * activeBell));
+                    alpha *= survival * (1.0 - smoothstep(0.92, 1.0, pProg));
                 }
 
                 half4 finalColor = half4(rgb, alpha);

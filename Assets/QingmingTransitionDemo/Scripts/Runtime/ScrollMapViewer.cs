@@ -15,9 +15,10 @@ namespace QingmingTransitionDemo
 
         private static readonly int SliceUVTransformId = Shader.PropertyToID("_SliceUVTransform");
         private static readonly int ScrollAspectId = Shader.PropertyToID("_ScrollAspect");
+        private static readonly int ScreenAspectId = Shader.PropertyToID("_ScreenAspect");
         private static readonly int PortalProgressId = Shader.PropertyToID("_PortalProgress");
         private static readonly int PortalOriginUVId = Shader.PropertyToID("_PortalOriginUV");
-        private static readonly int PortalMaxRadiusId = Shader.PropertyToID("_PortalMaxRadius");
+        private static readonly int PortalOriginScreenUVId = Shader.PropertyToID("_PortalOriginScreenUV");
         private static readonly int DiveWarpId = Shader.PropertyToID("_DiveWarp");
         private static readonly int RimSoftnessId = Shader.PropertyToID("_RimSoftness");
 
@@ -96,7 +97,7 @@ namespace QingmingTransitionDemo
             }
 
             BindPortalMaterialsToCurrentSlices();
-            SetPortalShaderParams(0f, new Vector2(0.55f, 0.5f), 1.2f, 0f, active: false);
+            SetPortalShaderParams(0f, new Vector2(0.55f, 0.5f), new Vector2(0.5f, 0.5f), 0f, active: false);
         }
 
         private Material CreatePortalMatInstance(Material template)
@@ -145,19 +146,21 @@ namespace QingmingTransitionDemo
             }
         }
 
-        public void SetPortalShaderParams(float portalProgress, Vector2 originScrollUV, float maxRadius, float diveWarp, bool active)
+        public void SetPortalShaderParams(float portalProgress, Vector2 originScrollUV, Vector2 originScreenUV, float diveWarp, bool active)
         {
             float clampedProg = Mathf.Clamp01(portalProgress);
             float clampedWarp = Mathf.Clamp01(diveWarp);
-            float safeRadius = Mathf.Max(0.05f, maxRadius);
-            float rimSoft = 0.11f;
+            float screenAspect = Screen.height > 0 ? (float)Screen.width / Screen.height : 1.7778f;
+            float rimSoft = 0.28f;
 
             Vector4 originVec = new Vector4(originScrollUV.x, originScrollUV.y, 0f, 0f);
+            Vector4 screenOriginVec = new Vector4(Mathf.Clamp01(originScreenUV.x), Mathf.Clamp01(originScreenUV.y), 0f, 0f);
             if (runtimeSinglePortalMat != null)
             {
                 runtimeSinglePortalMat.SetFloat(PortalProgressId, clampedProg);
+                runtimeSinglePortalMat.SetFloat(ScreenAspectId, screenAspect);
                 runtimeSinglePortalMat.SetVector(PortalOriginUVId, originVec);
-                runtimeSinglePortalMat.SetFloat(PortalMaxRadiusId, safeRadius);
+                runtimeSinglePortalMat.SetVector(PortalOriginScreenUVId, screenOriginVec);
                 runtimeSinglePortalMat.SetFloat(DiveWarpId, clampedWarp);
                 rimSoft = runtimeSinglePortalMat.GetFloat(RimSoftnessId);
             }
@@ -167,15 +170,16 @@ namespace QingmingTransitionDemo
                 Material m = runtimeSlicePortalMats[i];
                 if (m == null) continue;
                 m.SetFloat(PortalProgressId, clampedProg);
+                m.SetFloat(ScreenAspectId, screenAspect);
                 m.SetVector(PortalOriginUVId, originVec);
-                m.SetFloat(PortalMaxRadiusId, safeRadius);
+                m.SetVector(PortalOriginScreenUVId, screenOriginVec);
                 m.SetFloat(DiveWarpId, clampedWarp);
             }
 
-            // Sync global uniforms for UI/RippleLayerSwap peaceful patches
+            // Sync global screen-space uniforms for UI/RippleLayerSwap peaceful patches
             Shader.SetGlobalFloat(GlobalPortalActiveId, active ? 1f : 0f);
             Shader.SetGlobalFloat(GlobalPortalProgressId, active ? clampedProg : 0f);
-            Shader.SetGlobalVector(GlobalPortalParamsId, new Vector4(originScrollUV.x, originScrollUV.y, safeRadius, rimSoft));
+            Shader.SetGlobalVector(GlobalPortalParamsId, new Vector4(screenOriginVec.x, screenOriginVec.y, screenAspect, rimSoft));
         }
 
         public float ComputeMaxVisibleScrollRadius(Vector2 originScrollUV)

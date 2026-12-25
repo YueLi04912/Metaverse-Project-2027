@@ -113,14 +113,16 @@ namespace QingmingTransitionDemo.EditorTools
                 {
                     m.SetVector("_SliceUVTransform", new Vector4(1f, 1f, 0f, 0f));
                     m.SetFloat("_ScrollAspect", ScrollWidth / ScrollHeight);
+                    m.SetFloat("_ScreenAspect", 16f / 9f);
                     m.SetFloat("_PortalProgress", 0f);
                     m.SetVector("_PortalOriginUV", new Vector4(0.55f, 0.5f, 0f, 0f));
-                    m.SetFloat("_PortalMaxRadius", 1.2f);
+                    m.SetVector("_PortalOriginScreenUV", new Vector4(0.5f, 0.5f, 0f, 0f));
                     m.SetFloat("_DiveWarp", 0f);
-                    m.SetColor("_InkRimColor", HexColor("#2E2721"));
-                    m.SetColor("_TeaHaloColor", HexColor("#C2AB80"));
-                    m.SetFloat("_NoiseScale", 9.0f);
-                    m.SetFloat("_RimSoftness", 0.11f);
+                    m.SetColor("_MistVeilColor", HexColor("#F0E3C7"));
+                    m.SetColor("_InkRimColor", HexColor("#332921"));
+                    m.SetColor("_TeaHaloColor", HexColor("#C2A87A"));
+                    m.SetFloat("_NoiseScale", 6.5f);
+                    m.SetFloat("_RimSoftness", 0.28f);
                 });
 
             Material rippleMat = CreateOrUpdateMaterial(
@@ -155,7 +157,33 @@ namespace QingmingTransitionDemo.EditorTools
                     m.SetFloat("_OutlineThickness", 0.95f);
                     m.SetFloat("_DepthSensitivity", 14.0f);
                     m.SetFloat("_FadeDistance", 55.0f);
+                    m.SetFloat("_TransitionBlur", 0f);
+                    m.SetFloat("_TransitionVeil", 0f);
+                    m.SetFloat("_OutlineEmphasis", 0f);
+                    m.SetColor("_VeilColor", HexColor("#EBDFC2"));
+                    m.SetVector("_BlurCenterUV", new Vector4(0.5f, 0.5f, 0f, 0f));
                 });
+
+            Material skyDomeMat = CreateOrUpdateMaterial(
+                GeneratedFolder + "/Mat_3D_SongSkyDome.mat",
+                "Qingming/SongScrollSkyDome",
+                m =>
+                {
+                    m.SetColor("_ZenithColor", HexColor("#AFC0BC"));
+                    m.SetColor("_HorizonColor", HexColor("#E8DAC0"));
+                    m.SetColor("_GroundColor", HexColor("#D4C5A8"));
+                    m.SetColor("_SunGlowColor", HexColor("#FFF0CC"));
+                    m.SetVector("_SunDirection", new Vector4(0.58f, 0.42f, 0.69f, 0f));
+                    m.SetColor("_CloudColor", HexColor("#F2EBDC"));
+                    m.SetFloat("_CloudOpacity", 0.30f);
+                });
+
+            Texture2D moteTex = EnsureTextureAsset(
+                GeneratedFolder + "/SilkMote.png",
+                CreateSoftMoteTexture,
+                TextureWrapMode.Clamp,
+                forceRegenerate: forceRegeneratePlaceholders);
+            Material moteMat = CreateParticleMoteMaterial(GeneratedFolder + "/Mat_3D_SilkMote.mat", moteTex);
 
             Dictionary<string, Material> mats = CreateMatteGrayboxMaterials();
             VolumeProfile volumeProfile = CreateOrUpdateVolumeProfile(VolumeProfilePath);
@@ -175,7 +203,11 @@ namespace QingmingTransitionDemo.EditorTools
 
             // 3D World Root
             GameObject worldRoot = new GameObject("World3D_Root");
+            BuildSkyDomeAndDustMotes(worldRoot.transform, skyDomeMat, moteMat);
             Transform npcBoat, npcBridge, npcSlope;
+            Transform boatTransform = null;
+            List<Transform> riverRipples = new List<Transform>();
+            List<Transform> shopBanners = new List<Transform>();
             if (config.custom3DWorldPrefab != null)
             {
                 PrefabUtility.InstantiatePrefab(config.custom3DWorldPrefab, worldRoot.transform);
@@ -185,12 +217,30 @@ namespace QingmingTransitionDemo.EditorTools
             }
             else
             {
-                BuildRiverAndBanks(worldRoot.transform, mats);
+                BuildRiverAndBanks(worldRoot.transform, mats, riverRipples);
                 BuildRainbowBridge(worldRoot.transform, mats);
-                BuildRiverfrontShopsAndTrees(worldRoot.transform, mats);
-                BuildCrisisVignettesAndNPCs(worldRoot.transform, mats, out npcBoat, out npcBridge, out npcSlope);
+                BuildRiverfrontShopsAndTrees(worldRoot.transform, mats, shopBanners);
+                BuildCrisisVignettesAndNPCs(worldRoot.transform, mats, out npcBoat, out npcBridge, out npcSlope, out boatTransform);
                 BuildDiegeticCrowdStallsAndBounds(worldRoot.transform, mats);
             }
+
+            QingmingWorldAnimator worldAnimator = worldRoot.AddComponent<QingmingWorldAnimator>();
+            WireSerialized(worldAnimator, so =>
+            {
+                SetRef(so, "boatTransform", boatTransform);
+                SerializedProperty bannersProp = so.FindProperty("bannerTransforms");
+                bannersProp.arraySize = shopBanners.Count;
+                for (int i = 0; i < shopBanners.Count; i++)
+                {
+                    bannersProp.GetArrayElementAtIndex(i).objectReferenceValue = shopBanners[i];
+                }
+                SerializedProperty ripplesProp = so.FindProperty("riverRipples");
+                ripplesProp.arraySize = riverRipples.Count;
+                for (int i = 0; i < riverRipples.Count; i++)
+                {
+                    ripplesProp.GetArrayElementAtIndex(i).objectReferenceValue = riverRipples[i];
+                }
+            });
 
             // Spawn & Look Targets (Match-Cut South-to-North +Z framing so -X=Left, 0=Center, +X=Right matches 2D scroll!)
             Transform spawnsRoot = new GameObject("SpawnPoints").transform;
@@ -227,11 +277,12 @@ namespace QingmingTransitionDemo.EditorTools
             camera3D.clearFlags = CameraClearFlags.SolidColor;
             camera3D.backgroundColor = HexColor("#DED3BD");
             camera3D.nearClipPlane = 0.1f;
-            camera3D.farClipPlane = 220f;
+            camera3D.farClipPlane = 260f;
             camera3D.fieldOfView = 58f;
             UniversalAdditionalCameraData cam3DData = cam3DGO.AddComponent<UniversalAdditionalCameraData>();
             cam3DData.renderPostProcessing = true;
             cam3DData.requiresDepthTexture = true;
+            cam3DData.requiresColorTexture = true;
             cam3DData.volumeLayerMask = ~0;
             cam3DData.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
             AudioListener listener3D = cam3DGO.AddComponent<AudioListener>();
@@ -273,8 +324,8 @@ namespace QingmingTransitionDemo.EditorTools
             // EventSystem (New Input System with explicit AssignDefaultActions)
             BuildEventSystem();
 
-            // Layer 3 of Light-Silk Filter: True Multiply silk grain overlay (Blend DstColor Zero)
-            Canvas silkGrainCanvas = CreateOverlayCanvas("SilkGrainCanvas", 5);
+            // Layer 3 of Light-Silk Filter: True Multiply silk grain overlay unified across BOTH 2D scroll (10) & 3D scene (below HUD 20)
+            Canvas silkGrainCanvas = CreateOverlayCanvas("SilkGrainCanvas", 15);
             GameObject grainGO = new GameObject("SilkGrainOverlay", typeof(RectTransform));
             grainGO.transform.SetParent(silkGrainCanvas.transform, false);
             StretchFull(grainGO.GetComponent<RectTransform>());
@@ -785,30 +836,59 @@ namespace QingmingTransitionDemo.EditorTools
 
             ColorAdjustments colorAdj = profile.Add<ColorAdjustments>(true);
             colorAdj.postExposure.overrideState = true;
-            colorAdj.postExposure.value = 0.08f;
+            colorAdj.postExposure.value = 0.14f;
             colorAdj.contrast.overrideState = true;
-            colorAdj.contrast.value = -6f;
+            colorAdj.contrast.value = 6f;
             colorAdj.saturation.overrideState = true;
-            colorAdj.saturation.value = -18f;
+            colorAdj.saturation.value = -14f;
             colorAdj.colorFilter.overrideState = true;
-            colorAdj.colorFilter.value = HexColor("#FFF9EB");
+            colorAdj.colorFilter.value = HexColor("#FFF8E8");
             AssetDatabase.AddObjectToAsset(colorAdj, profile);
 
             WhiteBalance wb = profile.Add<WhiteBalance>(true);
             wb.temperature.overrideState = true;
-            wb.temperature.value = 14f;
+            wb.temperature.value = 16f;
             wb.tint.overrideState = true;
-            wb.tint.value = 3f;
+            wb.tint.value = 2f;
             AssetDatabase.AddObjectToAsset(wb, profile);
+
+            Bloom bloom = profile.Add<Bloom>(true);
+            bloom.threshold.overrideState = true;
+            bloom.threshold.value = 0.88f;
+            bloom.intensity.overrideState = true;
+            bloom.intensity.value = 0.30f;
+            bloom.scatter.overrideState = true;
+            bloom.scatter.value = 0.72f;
+            bloom.tint.overrideState = true;
+            bloom.tint.value = HexColor("#FFECC4");
+            AssetDatabase.AddObjectToAsset(bloom, profile);
+
+            SplitToning splitToning = profile.Add<SplitToning>(true);
+            splitToning.highlights.overrideState = true;
+            splitToning.highlights.value = HexColor("#FFEED0");
+            splitToning.shadows.overrideState = true;
+            splitToning.shadows.value = HexColor("#5D6A68");
+            splitToning.balance.overrideState = true;
+            splitToning.balance.value = -12f;
+            AssetDatabase.AddObjectToAsset(splitToning, profile);
 
             Vignette vignette = profile.Add<Vignette>(true);
             vignette.color.overrideState = true;
-            vignette.color.value = HexColor("#3B3126");
+            vignette.color.value = HexColor("#2E251C");
             vignette.intensity.overrideState = true;
-            vignette.intensity.value = 0.18f;
+            vignette.intensity.value = 0.22f;
             vignette.smoothness.overrideState = true;
-            vignette.smoothness.value = 0.45f;
+            vignette.smoothness.value = 0.52f;
             AssetDatabase.AddObjectToAsset(vignette, profile);
+
+            FilmGrain filmGrain = profile.Add<FilmGrain>(true);
+            filmGrain.type.overrideState = true;
+            filmGrain.type.value = FilmGrainLookup.Thin1;
+            filmGrain.intensity.overrideState = true;
+            filmGrain.intensity.value = 0.12f;
+            filmGrain.response.overrideState = true;
+            filmGrain.response.value = 0.80f;
+            AssetDatabase.AddObjectToAsset(filmGrain, profile);
 
             EditorUtility.SetDirty(profile);
             AssetDatabase.SaveAssets();
@@ -821,23 +901,137 @@ namespace QingmingTransitionDemo.EditorTools
 
         private static void SetupLightingAndFog()
         {
+            // Golden low-afternoon key sun for sculpted Song-dynasty shadows
             GameObject sunGO = new GameObject("Directional Light");
             Light sun = sunGO.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = HexColor("#FFF2D8");
-            sun.intensity = 1.45f;
+            sun.color = HexColor("#FFEDD0");
+            sun.intensity = 1.65f;
             sun.shadows = LightShadows.Soft;
-            sunGO.transform.rotation = Quaternion.Euler(42f, -34f, 0f);
+            sunGO.transform.rotation = Quaternion.Euler(32f, -38f, 0f);
+
+            // Subtle cool celadon sky bounce rim light for painterly warm-vs-cool depth
+            GameObject rimGO = new GameObject("CeladonSkyFillLight");
+            Light rim = rimGO.AddComponent<Light>();
+            rim.type = LightType.Directional;
+            rim.color = HexColor("#BFD4D0");
+            rim.intensity = 0.42f;
+            rim.shadows = LightShadows.None;
+            rimGO.transform.rotation = Quaternion.Euler(24f, 148f, 0f);
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = HexColor("#E5DAC4");
-            RenderSettings.ambientEquatorColor = HexColor("#CFC2A8");
-            RenderSettings.ambientGroundColor = HexColor("#9B907A");
+            RenderSettings.ambientSkyColor = HexColor("#DCE2DD");
+            RenderSettings.ambientEquatorColor = HexColor("#D2C4A9");
+            RenderSettings.ambientGroundColor = HexColor("#8E836E");
 
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Exponential;
-            RenderSettings.fogColor = HexColor("#D9CEB8");
-            RenderSettings.fogDensity = 0.011f;
+            RenderSettings.fogColor = HexColor("#DFD3BC");
+            RenderSettings.fogDensity = 0.0125f;
+        }
+
+        private static Texture2D CreateSoftMoteTexture()
+        {
+            int size = 64;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            Color[] px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float v = (float)y / (size - 1) * 2f - 1f;
+                for (int x = 0; x < size; x++)
+                {
+                    float u = (float)x / (size - 1) * 2f - 1f;
+                    float r = Mathf.Sqrt(u * u + v * v);
+                    float a = Mathf.Clamp01(Mathf.Exp(-r * r * 4.5f) * (1f - Mathf.Clamp01((r - 0.55f) / 0.45f)));
+                    px[y * size + x] = new Color(1f, 0.96f, 0.86f, a);
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            return tex;
+        }
+
+        private static Material CreateParticleMoteMaterial(string path, Texture2D moteTex)
+        {
+            Shader shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            if (shader == null) shader = Shader.Find("Sprites/Default");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else
+            {
+                mat.shader = shader;
+            }
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", moteTex);
+            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", moteTex);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", new Color(1f, 0.93f, 0.78f, 0.42f));
+            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
+            if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);
+            mat.renderQueue = 3000;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static void BuildSkyDomeAndDustMotes(Transform parent, Material skyDomeMat, Material moteMat)
+        {
+            // Gradient Song sky dome (celadon zenith + warm silk horizon + soft sun halo + drifting clouds)
+            GameObject dome = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            dome.name = "SongScrollSkyDome";
+            Object.DestroyImmediate(dome.GetComponent<Collider>());
+            dome.transform.SetParent(parent, false);
+            dome.transform.localPosition = Vector3.zero;
+            dome.transform.localScale = Vector3.one * 180f;
+            Renderer dr = dome.GetComponent<Renderer>();
+            dr.sharedMaterial = skyDomeMat;
+            dr.shadowCastingMode = ShadowCastingMode.Off;
+            dr.receiveShadows = false;
+
+            // Drifting sunlit silk-dust & river-mist motes around the Rainbow Bridge
+            GameObject psGO = new GameObject("SilkDustMotes");
+            psGO.transform.SetParent(parent, false);
+            psGO.transform.position = new Vector3(0f, 3.8f, -2.5f);
+            ParticleSystem ps = psGO.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.loop = true;
+            main.prewarm = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(6.0f, 11.0f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.10f, 0.28f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.16f);
+            main.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(1.0f, 0.94f, 0.79f, 0.26f),
+                new Color(0.95f, 0.89f, 0.76f, 0.48f));
+            main.maxParticles = 140;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+            var emission = ps.emission;
+            emission.rateOverTime = 16f;
+
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(32f, 9f, 30f);
+
+            var velocity = ps.velocityOverLifetime;
+            velocity.enabled = true;
+            velocity.space = ParticleSystemSpace.World;
+            velocity.x = 0.12f;
+            velocity.y = 0.05f;
+            velocity.z = 0.18f;
+
+            var colorOverLife = ps.colorOverLifetime;
+            colorOverLife.enabled = true;
+            Gradient grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.2f), new GradientAlphaKey(1f, 0.75f), new GradientAlphaKey(0f, 1f) });
+            colorOverLife.color = grad;
+
+            ParticleSystemRenderer psr = psGO.GetComponent<ParticleSystemRenderer>();
+            psr.sharedMaterial = moteMat;
+            psr.shadowCastingMode = ShadowCastingMode.Off;
+            psr.receiveShadows = false;
         }
 
         private static float BridgeDeckY(float x)
@@ -853,7 +1047,7 @@ namespace QingmingTransitionDemo.EditorTools
             return Mathf.Atan(dyDx);
         }
 
-        private static void BuildRiverAndBanks(Transform parent, Dictionary<string, Material> mats)
+        private static void BuildRiverAndBanks(Transform parent, Dictionary<string, Material> mats, List<Transform> riverRipplesOut)
         {
             Transform root = new GameObject("RiverAndBanks").transform;
             root.SetParent(parent, false);
@@ -864,7 +1058,8 @@ namespace QingmingTransitionDemo.EditorTools
             {
                 float z = i * 9f + (i % 2 == 0 ? 1.5f : -1.5f);
                 float x = (i % 3 - 1) * 2.8f;
-                CreateBox(root, $"RiverRipple_{i + 6}", new Vector3(x, 0.015f, z), new Vector3(3.0f, 0.02f, 0.16f), Vector3.zero, mats["Ground"], withCollider: false);
+                GameObject rip = CreateBox(root, $"RiverRipple_{i + 6}", new Vector3(x, 0.015f, z), new Vector3(3.0f, 0.02f, 0.16f), Vector3.zero, mats["Ground"], withCollider: false);
+                riverRipplesOut.Add(rip.transform);
             }
 
             CreateBox(root, "WestBankGround", new Vector3(-24.5f, BankTopY * 0.5f, 0f), new Vector3(30f, BankTopY, 140f), Vector3.zero, mats["Ground"], withCollider: true);
@@ -971,15 +1166,15 @@ namespace QingmingTransitionDemo.EditorTools
             CreateBox(root, "EastAbutment", new Vector3(BridgeHalfSpan + 0.5f, BankTopY * 0.5f, 0f), new Vector3(1.6f, BankTopY, BridgeHalfWidth * 2f + 1.0f), Vector3.zero, mats["Stone"], withCollider: true);
         }
 
-        private static void BuildRiverfrontShopsAndTrees(Transform parent, Dictionary<string, Material> mats)
+        private static void BuildRiverfrontShopsAndTrees(Transform parent, Dictionary<string, Material> mats, List<Transform> bannersOut)
         {
             Transform root = new GameObject("WaterfrontShopsAndTrees").transform;
             root.SetParent(parent, false);
 
-            CreateShop(root, "Shop_WestNorth", new Vector3(-17.2f, BankTopY, 8.8f), new Vector3(6.5f, 4.4f, 8.2f), 90f, mats, hasBanner: true);
-            CreateShop(root, "Shop_WestSouth", new Vector3(-18.2f, BankTopY, -9.2f), new Vector3(6.0f, 3.9f, 7.6f), 90f, mats, hasBanner: true);
-            CreateShop(root, "Shop_EastNorth", new Vector3(17.8f, BankTopY, 7.4f), new Vector3(6.2f, 4.6f, 8.0f), -90f, mats, hasBanner: true);
-            CreateShop(root, "Shop_EastSouth", new Vector3(18.0f, BankTopY, -10.5f), new Vector3(7.0f, 4.1f, 8.8f), -90f, mats, hasBanner: false);
+            CreateShop(root, "Shop_WestNorth", new Vector3(-17.2f, BankTopY, 8.8f), new Vector3(6.5f, 4.4f, 8.2f), 90f, mats, hasBanner: true, bannersOut);
+            CreateShop(root, "Shop_WestSouth", new Vector3(-18.2f, BankTopY, -9.2f), new Vector3(6.0f, 3.9f, 7.6f), 90f, mats, hasBanner: true, bannersOut);
+            CreateShop(root, "Shop_EastNorth", new Vector3(17.8f, BankTopY, 7.4f), new Vector3(6.2f, 4.6f, 8.0f), -90f, mats, hasBanner: true, bannersOut);
+            CreateShop(root, "Shop_EastSouth", new Vector3(18.0f, BankTopY, -10.5f), new Vector3(7.0f, 4.1f, 8.8f), -90f, mats, hasBanner: false, bannersOut);
 
             CreateTree(root, "Tree_W1", new Vector3(-12.8f, BankTopY, 13.8f), 1.0f, mats);
             CreateTree(root, "Tree_W2", new Vector3(-13.8f, BankTopY, -15.5f), 1.15f, mats);
@@ -987,7 +1182,7 @@ namespace QingmingTransitionDemo.EditorTools
             CreateTree(root, "Tree_E2", new Vector3(13.6f, BankTopY, -17.0f), 1.05f, mats);
         }
 
-        private static void CreateShop(Transform parent, string name, Vector3 pos, Vector3 size, float yawDeg, Dictionary<string, Material> mats, bool hasBanner)
+        private static void CreateShop(Transform parent, string name, Vector3 pos, Vector3 size, float yawDeg, Dictionary<string, Material> mats, bool hasBanner, List<Transform> bannersOut)
         {
             Transform shop = new GameObject(name).transform;
             shop.SetParent(parent, false);
@@ -1003,7 +1198,8 @@ namespace QingmingTransitionDemo.EditorTools
             if (hasBanner)
             {
                 CreateBox(shop, "ShopBannerPole", new Vector3(size.x * 0.46f, 2.9f, size.z * 0.68f), new Vector3(0.08f, 3.6f, 0.08f), Vector3.zero, mats["TimberDark"], withCollider: false);
-                CreateBox(shop, "ShopBanner", new Vector3(size.x * 0.46f, 3.55f, size.z * 0.68f + 0.35f), new Vector3(0.05f, 1.45f, 0.58f), Vector3.zero, mats["Banner"], withCollider: false);
+                GameObject banner = CreateBox(shop, "ShopBanner", new Vector3(size.x * 0.46f, 3.55f, size.z * 0.68f + 0.35f), new Vector3(0.05f, 1.45f, 0.58f), Vector3.zero, mats["Banner"], withCollider: false);
+                bannersOut.Add(banner.transform);
             }
         }
 
@@ -1030,13 +1226,15 @@ namespace QingmingTransitionDemo.EditorTools
             Dictionary<string, Material> mats,
             out Transform npcBoat,
             out Transform npcBridge,
-            out Transform npcSlope)
+            out Transform npcSlope,
+            out Transform boatOut)
         {
             Transform vignettes = new GameObject("HotspotVignettes").transform;
             vignettes.SetParent(parent, false);
 
             // 1. Boat_Crisis (South-East river approaching arch NW, mast leaning up-left toward arch) + dockside NPC_BoatCaptain
             Transform boat = new GameObject("Boat_Crisis").transform;
+            boatOut = boat;
             boat.SetParent(vignettes, false);
             boat.position = new Vector3(4.8f, 0.12f, -6.8f);
             boat.rotation = Quaternion.Euler(0f, -24f, 0f);

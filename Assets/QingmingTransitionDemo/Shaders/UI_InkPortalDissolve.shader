@@ -7,15 +7,17 @@ Shader "UI/InkPortalDissolve"
 
         _SliceUVTransform ("Slice UV ScaleOffset", Vector) = (1, 1, 0, 0)
         _ScrollAspect ("Scroll Aspect (W/H)", Float) = 4.0
+        _ScreenAspect ("Screen Aspect (W/H)", Float) = 1.7778
         _PortalProgress ("Portal Dissolve Progress", Range(0, 1)) = 0
         _PortalOriginUV ("Portal Origin Scroll UV", Vector) = (0.55, 0.5, 0, 0)
-        _PortalMaxRadius ("Portal Max Radius (Scroll H Units)", Float) = 1.2
+        _PortalOriginScreenUV ("Portal Origin Screen UV", Vector) = (0.5, 0.5, 0, 0)
         _DiveWarp ("Dive Perspective & Radial Blur", Range(0, 1)) = 0
 
-        _InkRimColor ("Wet Ink Rim Color", Color) = (0.18, 0.15, 0.13, 1)
-        _TeaHaloColor ("Wet Tea Halo Color", Color) = (0.76, 0.67, 0.50, 1)
-        _NoiseScale ("Ink Fiber Noise Scale", Range(2, 24)) = 9.0
-        _RimSoftness ("Rim Softness", Range(0.02, 0.35)) = 0.11
+        _MistVeilColor ("Inner Xuan-Paper Glow", Color) = (0.94, 0.89, 0.78, 1)
+        _InkRimColor ("Wet Ink Rim Color", Color) = (0.20, 0.16, 0.13, 1)
+        _TeaHaloColor ("Wet Tea Halo Color", Color) = (0.76, 0.66, 0.48, 1)
+        _NoiseScale ("Ink Fiber Noise Scale", Range(2, 24)) = 6.5
+        _RimSoftness ("Rim Feather Softness", Range(0.08, 0.55)) = 0.28
 
         _StencilComp ("Stencil Comparison", Float) = 8
         _Stencil ("Stencil ID", Float) = 0
@@ -62,7 +64,7 @@ Shader "UI/InkPortalDissolve"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma target 2.0
+            #pragma target 3.0
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
@@ -83,6 +85,7 @@ Shader "UI/InkPortalDissolve"
                 half4 color : COLOR;
                 float2 texcoord : TEXCOORD0;
                 float4 worldPosition : TEXCOORD1;
+                float4 screenPos : TEXCOORD2;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -94,10 +97,12 @@ Shader "UI/InkPortalDissolve"
                 half4 _Color;
                 float4 _SliceUVTransform;
                 float _ScrollAspect;
+                float _ScreenAspect;
                 float _PortalProgress;
                 float4 _PortalOriginUV;
-                float _PortalMaxRadius;
+                float4 _PortalOriginScreenUV;
                 float _DiveWarp;
+                half4 _MistVeilColor;
                 half4 _InkRimColor;
                 half4 _TeaHaloColor;
                 float _NoiseScale;
@@ -156,6 +161,7 @@ Shader "UI/InkPortalDissolve"
 
                 output.worldPosition = input.positionOS;
                 output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                output.screenPos = ComputeScreenPos(output.positionCS);
                 output.texcoord = TRANSFORM_TEX(input.texcoord, _MainTex);
                 output.color = input.color * _Color;
                 return output;
@@ -183,29 +189,28 @@ Shader "UI/InkPortalDissolve"
                 float2 sliceOffset = _SliceUVTransform.zw;
                 float2 scrollUV = input.texcoord * sliceScale + sliceOffset;
                 float2 origin = _PortalOriginUV.xy;
-                float aspect = max(_ScrollAspect, 0.5);
+                float scrollAspect = max(_ScrollAspect, 0.5);
+                float screenAspect = max(_ScreenAspect, 0.25);
 
                 half4 texColor;
                 if (diveWarp > 0.001)
                 {
-                    // Subtle 2.5D perspective foreshortening + 6-tap radial zoom-blur during plunge
+                    // Subtle 2.5D forward tilt + 8-tap radial motion blur synced with 3D camera rush
                     float2 rel = scrollUV - origin;
-                    float radialDist = length(float2(rel.x * aspect, rel.y));
+                    float radialDist = length(float2(rel.x * scrollAspect, rel.y));
 
-                    // Slight forward-tilt perspective pinch along vertical axis
-                    float perspScale = 1.0 - rel.y * diveWarp * 0.22;
-                    float2 tiltedRel = rel * float2(1.0 + (1.0 - perspScale) * 0.35, perspScale);
+                    float perspScale = 1.0 - rel.y * diveWarp * 0.24;
+                    float2 tiltedRel = rel * float2(1.0 + (1.0 - perspScale) * 0.36, perspScale);
 
-                    // Radial directional blur outward from the focal hotspot (keeps center crisp)
-                    float blurAmp = diveWarp * smoothstep(0.05, 0.65, radialDist) * 0.022;
+                    float blurAmp = diveWarp * smoothstep(0.03, 0.60, radialDist) * 0.032;
                     half4 accum = half4(0.0, 0.0, 0.0, 0.0);
                     float weightSum = 0.0;
 
-                    for (int s = 0; s < 6; s++)
+                    for (int s = 0; s < 8; s++)
                     {
-                        float t = (float)s / 5.0;
-                        float w = 1.0 - t * 0.38;
-                        float2 warpedScrollUV = origin + tiltedRel * (1.0 - t * blurAmp * 3.5);
+                        float t = (float)s / 7.0;
+                        float w = 1.0 - t * 0.42;
+                        float2 warpedScrollUV = origin + tiltedRel * (1.0 - t * blurAmp * 3.6);
                         float2 localUV = saturate((warpedScrollUV - sliceOffset) / sliceScale);
                         accum += SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, localUV) * w;
                         weightSum += w;
@@ -217,7 +222,6 @@ Shader "UI/InkPortalDissolve"
                     texColor = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.texcoord) * input.color;
                 }
 
-                // If only diving (no portal dissolve yet), return warped painting directly
                 if (portalProgress <= 0.0001)
                 {
                     #ifdef UNITY_UI_CLIP_RECT
@@ -229,43 +233,55 @@ Shader "UI/InkPortalDissolve"
                     return texColor;
                 }
 
-                // Painting-anchored aspect-corrected distance so the ink hole scales naturally with the scroll
-                float2 delta = float2((scrollUV.x - origin.x) * aspect, scrollUV.y - origin.y);
-                float maxRadius = max(_PortalMaxRadius, 0.05);
-                float normDist = length(delta) / maxRadius;
+                // SCREEN-SPACE normalized distance (constant speed regardless of scroll zoom — zero jump-cut snap!)
+                float2 screenUV = input.screenPos.xy / max(input.screenPos.w, 0.0001);
+                float2 sOrigin = saturate(_PortalOriginScreenUV.xy);
+                float2 sDelta = float2((screenUV.x - sOrigin.x) * screenAspect, screenUV.y - sOrigin.y);
+                float2 c0 = (float2(0.0, 0.0) - sOrigin) * float2(screenAspect, 1.0);
+                float2 c1 = (float2(1.0, 0.0) - sOrigin) * float2(screenAspect, 1.0);
+                float2 c2 = (float2(0.0, 1.0) - sOrigin) * float2(screenAspect, 1.0);
+                float2 c3 = (float2(1.0, 1.0) - sOrigin) * float2(screenAspect, 1.0);
+                float maxScreenDist = max(max(length(c0), length(c1)), max(length(c2), length(c3)));
+                float normDist = length(sDelta) / max(maxScreenDist, 0.0001);
 
-                float2 noiseUV = delta * _NoiseScale;
+                // Organic silk-fiber noise anchored to screen-aspect space with gentle capillary creep
+                float creep = _Time.y * 0.14;
+                float2 noiseUV = sDelta * _NoiseScale;
                 float2 warp = float2(
-                    Fbm4(noiseUV + float2(3.1, 7.4)),
-                    Fbm4(noiseUV + float2(11.7, 2.3))
+                    Fbm4(noiseUV + float2(3.1 + creep * 0.3, 7.4 - creep * 0.2)),
+                    Fbm4(noiseUV + float2(11.7 - creep * 0.2, 2.3 + creep * 0.3))
                 ) - 0.5;
-                float fbm = Fbm4(noiseUV + warp * 1.12);
-                float fiberStreak = (ValueNoise(float2(delta.x * 16.0, delta.y * 88.0)) - 0.5) * 0.10;
+                float fbm = Fbm4(noiseUV + warp * 1.15);
+                float fiberStreak = (ValueNoise(float2(sDelta.x * 16.0, sDelta.y * 90.0)) - 0.5) * 0.08;
 
-                float field = normDist + (fbm - 0.5) * 0.34 + fiberStreak;
-                float softness = max(_RimSoftness, 0.02);
-                float holeRadius = lerp(-0.24 - softness, 1.24 + softness, portalProgress);
+                float field = normDist + (fbm - 0.5) * 0.28 + fiberStreak;
+                float softness = max(_RimSoftness, 0.08);
 
-                // Survival alpha: 0 inside dissolved hole (live 3D shines straight through!), 1 outside
-                float survivalMask = smoothstep(holeRadius - softness * 0.45, holeRadius + softness * 0.45, field);
+                // Linear perceived screen-radius sweep with zero dead-zone stall!
+                float holeRadius = lerp(-softness * 0.55, 1.16 + softness * 0.85, portalProgress);
 
-                // Wet Xuan-paper cut rim: dark sumi stain right along edge + warm tea halo fading into untouched silk
-                float edgeFadeActive = sin(portalProgress * 3.14159265);
-                float sumiRim = exp(-pow((field - (holeRadius + softness * 0.12)) / (softness * 0.42), 2.0));
-                float teaHalo = (1.0 - smoothstep(holeRadius, holeRadius + softness * 2.1, field))
-                    * smoothstep(holeRadius - softness * 0.35, holeRadius + softness * 0.15, field);
+                // Wide painterly feathered dissolve (never a hard binary hole!)
+                float survivalMask = smoothstep(holeRadius - softness * 0.65, holeRadius + softness * 0.65, field);
+
+                // Multi-layer chromatic optical bridge along the dissolving perimeter:
+                // 1) Warm sunlit Xuan-paper mist glow right inside the opening lip
+                // 2) Subtle tea-soaked silk halo bleeding outward into the untouched 2D scroll
+                // 3) Restrained dark sumi water-stain line right on the transition ridge
+                float activeBell = sin(portalProgress * 3.14159265);
+                float paperGlow = exp(-pow((field - (holeRadius - softness * 0.08)) / (softness * 0.72), 2.0));
+                float sumiLine = exp(-pow((field - (holeRadius + softness * 0.22)) / (softness * 0.30), 2.0));
+                float teaHalo = (1.0 - smoothstep(holeRadius, holeRadius + softness * 1.85, field))
+                    * smoothstep(holeRadius - softness * 0.35, holeRadius + softness * 0.25, field);
 
                 half3 rgb = texColor.rgb;
-                rgb = lerp(rgb, _TeaHaloColor.rgb, saturate(teaHalo * 0.62 * edgeFadeActive));
-                rgb = lerp(rgb, _InkRimColor.rgb, saturate(sumiRim * 0.80 * (0.35 + 0.65 * edgeFadeActive)));
+                rgb = lerp(rgb, _TeaHaloColor.rgb, saturate(teaHalo * 0.58 * activeBell));
+                rgb = lerp(rgb, _InkRimColor.rgb, saturate(sumiLine * 0.56 * activeBell));
+                rgb = lerp(rgb, _MistVeilColor.rgb, saturate(paperGlow * 0.68 * activeBell));
 
-                // Guarantee 100% transparent screen when _PortalProgress == 1.0
-                float clearAll = 1.0 - smoothstep(0.96, 1.0, portalProgress);
-                half finalAlpha = texColor.a * survivalMask * clearAll;
-
-                // Subtle soft outer translucent rim feather inside the cut lip for silky blending over 3D
-                float softRimLip = sumiRim * 0.24 * edgeFadeActive * clearAll;
-                finalAlpha = saturate(max(finalAlpha, softRimLip));
+                // Guarantee 100% transparent screen as progress reaches 1.0
+                float clearAll = 1.0 - smoothstep(0.92, 1.0, portalProgress);
+                half glowLipAlpha = paperGlow * 0.42 * activeBell * clearAll;
+                half finalAlpha = saturate(max(texColor.a * survivalMask * clearAll, glowLipAlpha));
 
                 half4 finalColor = half4(rgb, finalAlpha);
 
