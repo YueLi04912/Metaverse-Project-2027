@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 50934f9b4a2ce024fb863c81d0c1af0f, type: 3}
+  m_Name: Case_SlopeCart
+  m_EditorClassIdentifier: Assembly-CSharp::QingmingTransitionDemo.CrisisCaseConfig
+  caseId: SlopeCart
+  isEnabled: 1
+  title: "\u9661\u5761\u60CA\u8F66"
+  subtitle: "\u6865\u5761\u5DE6\u4FA7"
+  briefPrompt: "\u91CD\u8F7D\u5927\u8F66\u884C\u81F3\u9661\u5761\u9669\u4E9B\u5931\u63A7\u6ED1\u843D\uFF0C\u8DEF\u4EBA\u6025\u5FD9\u62C9\u62FD\u3002"
+  peacefulDescription: "\u4F17\u4EBA\u5408\u529B\u7A33\u4F4F\u8F66\u8F95\u4E0E\u62C9\u7EF3\uFF0C\u8D27\u8F66\u5E73\u7A33\u987A\u5761\u4E0B\u884C\u3002"
+  historicalTip: "\u6EE1\u8F7D\u74F7\u5668\u7684\u8D27\u8F66\u5728\u4E0B\u5761\u65F6\u4E0D\u53EF\u786C\u9876\uFF1B\u5148\u5B89\u629A\u811A\u592B\u201C\u4EBA\u5B89\u8D27\u624D\u80FD\u4FDD\u201D\uFF0C\u501F\u6728\u6954\u57AB\u8F6E\u5E76\u62DB\u547C\u4F17\u4EBA\u62C9\u5C3E\u51CF\u91CD\u3002"
+  hotspotNormalizedPos: {x: 0.4, y: 0.56}
+  calmLayerSprite: {fileID: 21300000, guid: 0a2421e6d6b5d0247b11df04fe4e0230, type: 3}
+  calmLayerAnchoredRect:
+    serializedVersion: 2
+    x: 0
+    y: 0
+    width: 340
+    height: 340
+  originalDetailSprite: {fileID: 21300000, guid: cba409eabfb03f94cb2f3984b6722099, type: 3}
+  spawnPointName: Spawn_SlopeCart
+  lookTargetName: Look_SlopeCart
+  vignetteRootName: Slope_Cart
+  npcObjectName: NPC_CartDriver
+  npcName: "\u60CA\u614C\u7684\u62C9\u8F66\u811A\u592B"
+  openingLine: "\u7CDF\u4E86\u7CDF\u4E86\uFF01\u8F66\u4E0A\u5168\u662F\u8D35\u91CD\u74F7\u5668\uFF0C\u4E0B\u5761\u592A\u9661\u62FD\u4E0D\u4F4F\u4E86\uFF01\u4E07\u4E00\u7FFB\u4E86\u8F66\u6211\u4E00\u8F88\u5B50\u4E5F\u8D54\u4E0D\u8D77\u5440\uFF01"
+  fallbackScriptLines:
+  - "\u8F66\u592A\u91CD\u4E86\uFF0C\u6211\u53CC\u817F\u53D1\u8F6F\uFF0C\u5F97\u5148\u627E\u4E1C\u897F\u57AB\u4F4F\u8F66\u8F6E\u624D\u884C\uFF01"
+  - "\u6709\u4EBA\u5E2E\u7740\u62C9\u8F66\u5C3E\u51CF\u91CD\uFF0C\u6211\u8FD9\u53E3\u6C14\u603B\u7B97\u7F13\u8FC7\u6765\u4E00\u70B9\u3002"
+  - "\u5FEB\u62FF\u6728\u6954\u57AB\u8F6E\uFF0C\u5927\u4F19\u62C9\u7D27\u7EF3\u7D22\uFF0C\u7A33\u4F4F\u8F66\u8F95\u6162\u6162\u6E9C\u4E0B\u5761\uFF01"

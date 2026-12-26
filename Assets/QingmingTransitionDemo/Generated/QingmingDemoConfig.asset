@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ca33cac5a70252e4c837f9c04b4029b8, type: 3}
+  m_Name: QingmingDemoConfig
+  m_EditorClassIdentifier: Assembly-CSharp::QingmingTransitionDemo.QingmingDemoConfig
+  exhibitionMode: 0
+  crisisCases:
+  - {fileID: 11400000, guid: b9d9ca10bc2399145a3ccbc49d832234, type: 2}
+  - {fileID: 11400000, guid: d045b02d2c514cb41bac4f7f2737e35e, type: 2}
+  - {fileID: 11400000, guid: 4d8823f6ae8e07e48ad89d37dd2790bf, type: 2}
+  scrollFullSprite: {fileID: 21300000, guid: 61b440fa8cfbe2b47a32d665cf13c63b, type: 3}
+  scrollSliceSprites: []
+  peacefulSprites:
+  - {fileID: 21300000, guid: b9f44f9f58e440745916fd5f24417dfb, type: 3}
+  - {fileID: 21300000, guid: 510dfd6ccbee6cf43b22bcc992528025, type: 3}
+  - {fileID: 21300000, guid: 0a2421e6d6b5d0247b11df04fe4e0230, type: 3}
+  originalDetailSprites:
+  - {fileID: 21300000, guid: 1f1f3d8df761c0141b8da7ef0c536183, type: 3}
+  - {fileID: 21300000, guid: 163484213ea488b48a2ae93418fe99da, type: 3}
+  - {fileID: 21300000, guid: cba409eabfb03f94cb2f3984b6722099, type: 3}
+  silkGrainTexture: {fileID: 2800000, guid: de6c82b37b2226e46ab3b626e695985a, type: 3}
+  silkGrainIntensity: 0.09
+  customChineseFont: {fileID: 0}
+  custom3DWorldPrefab: {fileID: 0}
+  scrollBgmClip: {fileID: 0}
+  brushDipClip: {fileID: 0}
+  resolveSealClip: {fileID: 0}
+  riverAmbience3DClip: {fileID: 0}
+  crowdAmbience3DClip: {fileID: 0}
