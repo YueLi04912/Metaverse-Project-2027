@@ -458,8 +458,12 @@ namespace QingmingTransitionDemo.EditorTools
                 new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(18f, 16f), new Vector2(138f, 34f),
                 customPivot: new Vector2(0f, 0f));
 
-            // Act 6: Tail Colophon Panel on ScrollCanvas (dedicated ColophonController)
+            // DemoController (ExperienceStateMachine + ScrollTransitionController + DialogueAndReferenceUIController + ColophonController + ChineseSafeFontApplier)
+            GameObject controllerGO = new GameObject("DemoController");
+
+            // Act 6: Tail Colophon Panel on ScrollCanvas (controller mounted on always-active DemoController)
             BuildColophonPanel(
+                controllerGO,
                 scrollCanvas.transform, builtinFont, sealSprite,
                 chromeGO, staffResetBtn.gameObject,
                 out ColophonController colophonController);
@@ -474,9 +478,6 @@ namespace QingmingTransitionDemo.EditorTools
             inkOverlayImage.material = inkMat;
             inkOverlayImage.color = Color.white;
             inkOverlayImage.raycastTarget = false;
-
-            // DemoController (ExperienceStateMachine + ScrollTransitionController + DialogueAndReferenceUIController + ChineseSafeFontApplier)
-            GameObject controllerGO = new GameObject("DemoController");
 
             ChineseSafeFontApplier fontApplier = controllerGO.AddComponent<ChineseSafeFontApplier>();
             WireSerialized(fontApplier, so =>
@@ -2086,6 +2087,7 @@ namespace QingmingTransitionDemo.EditorTools
         }
 
         private static void BuildColophonPanel(
+            GameObject hostControllerObj,
             Transform canvasRoot,
             Font font,
             Sprite sealSprite,
@@ -2171,7 +2173,7 @@ namespace QingmingTransitionDemo.EditorTools
                 new Color(0.24f, 0.21f, 0.18f, 0.85f), HexColor("#F2E6CC"),
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(200f, 30f), new Vector2(180f, 44f), customPivot: new Vector2(0.5f, 0f));
 
-            colophonController = panelRoot.AddComponent<ColophonController>();
+            colophonController = hostControllerObj.AddComponent<ColophonController>();
             WireSerialized(colophonController, so =>
             {
                 SetRef(so, "colophonPanelRoot", panelRoot);

@@ -39,6 +39,8 @@ namespace QingmingTransitionDemo
         [SerializeField] private List<GameObject> hiddenDuringCaptureObjects = new List<GameObject>();
 
         private IAIDialogueService aiService;
+        private bool buttonsWired;
+        private bool isOpening;
         private CancellationTokenSource proseCts;
         private Coroutine proseRoutine;
         private Coroutine sealPopRoutine;
@@ -58,7 +60,12 @@ namespace QingmingTransitionDemo
                 aiService = new MockAIDialogueService();
             }
             WireButtons();
-            HideAndReset();
+            // If Awake fires synchronously from ShowColophon()'s SetActive(true),
+            // do NOT hide the panel right back off.
+            if (!isOpening)
+            {
+                HideAndReset();
+            }
         }
 
         private void OnDestroy()
@@ -74,16 +81,26 @@ namespace QingmingTransitionDemo
 
         private void WireButtons()
         {
+            if (buttonsWired)
+            {
+                return;
+            }
             if (saveSouvenirButton != null) saveSouvenirButton.onClick.AddListener(HandleSaveSouvenirClicked);
             if (continueScrollButton != null) continueScrollButton.onClick.AddListener(HandleContinueClicked);
             if (replayDemoButton != null) replayDemoButton.onClick.AddListener(HandleReplayClicked);
+            buttonsWired = true;
         }
 
         private void UnwireButtons()
         {
+            if (!buttonsWired)
+            {
+                return;
+            }
             if (saveSouvenirButton != null) saveSouvenirButton.onClick.RemoveListener(HandleSaveSouvenirClicked);
             if (continueScrollButton != null) continueScrollButton.onClick.RemoveListener(HandleContinueClicked);
             if (replayDemoButton != null) replayDemoButton.onClick.RemoveListener(HandleReplayClicked);
+            buttonsWired = false;
         }
 
         public void ShowColophon(IReadOnlyList<CaseSessionRecord> experiencedCases, ExhibitionMode mode)
@@ -97,8 +114,17 @@ namespace QingmingTransitionDemo
 
             if (colophonPanelRoot != null)
             {
-                colophonPanelRoot.SetActive(true);
+                isOpening = true;
+                try
+                {
+                    colophonPanelRoot.SetActive(true);
+                }
+                finally
+                {
+                    isOpening = false;
+                }
             }
+            WireButtons();
 
             if (scoresDetailText != null)
             {
