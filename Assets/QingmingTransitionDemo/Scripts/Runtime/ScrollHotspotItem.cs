@@ -16,6 +16,9 @@ namespace QingmingTransitionDemo
         private static readonly int PatchScrollUVRectId = Shader.PropertyToID("_PatchScrollUVRect");
         private static readonly int ScrollAspectId = Shader.PropertyToID("_ScrollAspect");
 
+        [Header("模块化案件配置（ScriptableObject）")]
+        [SerializeField] private CrisisCaseConfig caseConfig;
+
         [Header("热点信息")]
         [SerializeField] private string hotspotId = "Hotspot_Boat";
         [SerializeField] private string title = "船桅危悬";
@@ -26,10 +29,11 @@ namespace QingmingTransitionDemo
         [TextArea(2, 3)] [SerializeField] private string historicalTip = "宋代漕运误期要罚扣银钱，但撞损官桥赔责更重；先稳船身再放高桅，方是两全之策。";
         [SerializeField] private Vector2 normalizedScrollUV = new Vector2(0.70f, 0.42f);
 
-        [Header("3D 入画出生点、朝向与核心当事人")]
+        [Header("3D 入画出生点、朝向、冲突根与核心当事人")]
         [SerializeField] private Transform spawnPoint;
         [SerializeField] private Transform lookAtTarget;
         [SerializeField] private Transform npcTarget;
+        [SerializeField] private GameObject vignetteRoot;
 
         [Header("可替换素材：平顺版图层、真迹对照图与印章节点")]
         [SerializeField] private Sprite peacefulLayerSprite;
@@ -50,14 +54,25 @@ namespace QingmingTransitionDemo
 
         private Material runtimeRippleMat;
         private bool isResolved;
+        private CaseSessionRecord sessionRecord;
         private Coroutine revealRoutine;
         private Vector3 baseGlowScale = Vector3.one;
         private Color baseGlowColor = Color.white;
+        private Vector3 npcBaseLocalPos;
+        private Quaternion npcBaseLocalRot = Quaternion.identity;
+        private bool npcPoseCaptured;
         private int lastEmotionScore = 40;
         private int lastRoundsUsed;
 
         public event Action<ScrollHotspotItem> Clicked;
 
+        public CrisisCaseConfig CaseConfig => caseConfig;
+        public bool IsCaseEnabled => caseConfig == null || caseConfig.isEnabled;
+        public bool IsCompleted => sessionRecord != null && sessionRecord.isCompleted;
+        public CaseSessionRecord SessionRecord => sessionRecord;
+        public GameObject VignetteRoot => vignetteRoot;
+        public Vector3 NpcBaseLocalPos => npcBaseLocalPos;
+        public Quaternion NpcBaseLocalRot => npcBaseLocalRot;
         public string HotspotId => hotspotId;
         public string Title => title;
         public string Subtitle => subtitle;
@@ -85,6 +100,7 @@ namespace QingmingTransitionDemo
                 baseGlowColor = glowImage.color;
             }
 
+            CaptureNpcBasePose();
             SetupRippleMaterial();
 
             if (hotspotButton != null)
@@ -93,6 +109,131 @@ namespace QingmingTransitionDemo
             }
 
             ResetState();
+        }
+
+        private void CaptureNpcBasePose()
+        {
+            if (!npcPoseCaptured && NpcTarget != null)
+            {
+                npcBaseLocalPos = NpcTarget.localPosition;
+                npcBaseLocalRot = NpcTarget.localRotation;
+                npcPoseCaptured = true;
+            }
+        }
+
+        public void ResetNpcPoseImmediate()
+        {
+            if (npcPoseCaptured && NpcTarget != null)
+            {
+                NpcTarget.localPosition = npcBaseLocalPos;
+                NpcTarget.localRotation = npcBaseLocalRot;
+            }
+        }
+
+        public void ApplyCaseConfig(Transform worldRoot = null)
+        {
+            if (caseConfig != null)
+            {
+                hotspotId = string.IsNullOrEmpty(caseConfig.caseId) ? hotspotId : $"Hotspot_{caseConfig.caseId}";
+                title = caseConfig.title;
+                subtitle = caseConfig.subtitle;
+                npcDisplayName = caseConfig.npcName;
+                crisisDescription = caseConfig.briefPrompt;
+                peacefulDescription = caseConfig.peacefulDescription;
+                historicalTip = caseConfig.historicalTip;
+                normalizedScrollUV = caseConfig.hotspotNormalizedPos;
+
+                if (caseConfig.calmLayerSprite != null)
+                {
+                    peacefulLayerSprite = caseConfig.calmLayerSprite;
+                }
+                if (caseConfig.originalDetailSprite != null)
+                {
+                    originalDetailSprite = caseConfig.originalDetailSprite;
+                }
+
+                if (transform.parent is RectTransform contentRT && contentRT.rect.width > 10f && contentRT.rect.height > 10f)
+                {
+                    if (transform is RectTransform selfRT)
+                    {
+                        selfRT.anchoredPosition = new Vector2(
+                            (normalizedScrollUV.x - 0.5f) * contentRT.rect.width,
+                            (normalizedScrollUV.y - 0.5f) * contentRT.rect.height);
+                    }
+                }
+
+                if (peacefulLayerImage != null)
+                {
+                    if (peacefulLayerSprite != null)
+                    {
+                        peacefulLayerImage.sprite = peacefulLayerSprite;
+                    }
+                    Rect r = caseConfig.calmLayerAnchoredRect;
+                    if (r.width > 1f && r.height > 1f)
+                    {
+                        RectTransform prt = peacefulLayerImage.rectTransform;
+                        prt.anchoredPosition = new Vector2(r.x, r.y);
+                        prt.sizeDelta = new Vector2(r.width, r.height);
+                    }
+                }
+
+                if (worldRoot != null)
+                {
+                    if (spawnPoint == null && !string.IsNullOrEmpty(caseConfig.spawnPointName))
+                        spawnPoint = FindChildRecursive(worldRoot, caseConfig.spawnPointName);
+                    if (lookAtTarget == null && !string.IsNullOrEmpty(caseConfig.lookTargetName))
+                        lookAtTarget = FindChildRecursive(worldRoot, caseConfig.lookTargetName);
+                    if (vignetteRoot == null && !string.IsNullOrEmpty(caseConfig.vignetteRootName))
+                    {
+                        Transform vt = FindChildRecursive(worldRoot, caseConfig.vignetteRootName);
+                        if (vt != null) vignetteRoot = vt.gameObject;
+                    }
+                    if (npcTarget == null && !string.IsNullOrEmpty(caseConfig.npcObjectName))
+                        npcTarget = FindChildRecursive(worldRoot, caseConfig.npcObjectName);
+                }
+
+                CaptureNpcBasePose();
+                UpdateRippleRectUniforms();
+            }
+
+            ApplyCaseEnabledVisibility();
+        }
+
+        public void ApplyCaseEnabledVisibility()
+        {
+            bool enabledState = IsCaseEnabled;
+            gameObject.SetActive(enabledState);
+            if (vignetteRoot != null)
+            {
+                vignetteRoot.SetActive(enabledState);
+            }
+            if (npcTarget != null && npcTarget.gameObject != vignetteRoot)
+            {
+                npcTarget.gameObject.SetActive(enabledState);
+            }
+        }
+
+        private static Transform FindChildRecursive(Transform root, string targetName)
+        {
+            if (root == null || string.IsNullOrEmpty(targetName)) return null;
+            if (root.name == targetName) return root;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                Transform found = FindChildRecursive(root.GetChild(i), targetName);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        public void RecordSession(CaseSessionRecord record)
+        {
+            sessionRecord = record;
+            if (record != null)
+            {
+                isResolved = record.isResolved;
+                lastEmotionScore = Mathf.Clamp(record.finalEmotion, 0, 100);
+                lastRoundsUsed = Mathf.Max(0, record.roundsUsed);
+            }
         }
 
         private void OnValidate()
@@ -217,23 +358,32 @@ namespace QingmingTransitionDemo
             {
                 peacefulLayerImage.material = runtimeRippleMat;
                 runtimeRippleMat.SetFloat(RevealProgressId, 0f);
-                RectTransform patchRT = peacefulLayerImage.rectTransform;
-                float patchW = patchRT != null ? patchRT.rect.width : 340f;
-                float patchH = patchRT != null ? patchRT.rect.height : 340f;
-                float scrollW = 4320f;
-                float scrollH = 1080f;
-                if (transform.parent is RectTransform contentRT && contentRT.rect.width > 10f && contentRT.rect.height > 10f)
-                {
-                    scrollW = contentRT.rect.width;
-                    scrollH = contentRT.rect.height;
-                }
-                runtimeRippleMat.SetVector(PatchScrollUVRectId, new Vector4(
-                    normalizedScrollUV.x,
-                    normalizedScrollUV.y,
-                    patchW / Mathf.Max(scrollW, 1f),
-                    patchH / Mathf.Max(scrollH, 1f)));
-                runtimeRippleMat.SetFloat(ScrollAspectId, scrollW / Mathf.Max(scrollH, 1f));
+                UpdateRippleRectUniforms();
             }
+        }
+
+        private void UpdateRippleRectUniforms()
+        {
+            if (runtimeRippleMat == null || peacefulLayerImage == null)
+            {
+                return;
+            }
+            RectTransform patchRT = peacefulLayerImage.rectTransform;
+            float patchW = patchRT != null ? patchRT.rect.width : 340f;
+            float patchH = patchRT != null ? patchRT.rect.height : 340f;
+            float scrollW = 4320f;
+            float scrollH = 1080f;
+            if (transform.parent is RectTransform contentRT && contentRT.rect.width > 10f && contentRT.rect.height > 10f)
+            {
+                scrollW = contentRT.rect.width;
+                scrollH = contentRT.rect.height;
+            }
+            runtimeRippleMat.SetVector(PatchScrollUVRectId, new Vector4(
+                normalizedScrollUV.x,
+                normalizedScrollUV.y,
+                patchW / Mathf.Max(scrollW, 1f),
+                patchH / Mathf.Max(scrollH, 1f)));
+            runtimeRippleMat.SetFloat(ScrollAspectId, scrollW / Mathf.Max(scrollH, 1f));
         }
 
         private void HandleClicked()
@@ -251,8 +401,11 @@ namespace QingmingTransitionDemo
             }
 
             isResolved = false;
+            sessionRecord = null;
             lastEmotionScore = 40;
             lastRoundsUsed = 0;
+
+            ResetNpcPoseImmediate();
 
             if (peacefulLayerImage != null)
             {
@@ -282,6 +435,8 @@ namespace QingmingTransitionDemo
                 glowImage.transform.localScale = baseGlowScale;
                 glowImage.color = baseGlowColor;
             }
+
+            ApplyCaseEnabledVisibility();
         }
 
         public void SetResolvedImmediate()

@@ -23,6 +23,7 @@ namespace QingmingTransitionDemo.EditorTools
     {
         private const string RootFolder = "Assets/QingmingTransitionDemo";
         private const string GeneratedFolder = RootFolder + "/Generated";
+        private const string ConfigsFolder = GeneratedFolder + "/Configs";
         private const string ScenePath = GeneratedFolder + "/QingmingTransitionDemo.unity";
         private const string ConfigPath = GeneratedFolder + "/QingmingDemoConfig.asset";
         private const string VolumeProfilePath = GeneratedFolder + "/SilkScrollVolumeProfile.asset";
@@ -71,9 +72,13 @@ namespace QingmingTransitionDemo.EditorTools
         {
             EnsureFolder(RootFolder);
             EnsureFolder(GeneratedFolder);
+            EnsureFolder(ConfigsFolder);
 
-            // 1. Load or create persistent config asset so user-assigned art/audio survive scene rebuilds
+            // 1. Load or create persistent config asset + 3 modular CrisisCaseConfig assets
             QingmingDemoConfig config = LoadOrCreateConfig(forceRegeneratePlaceholders);
+            CrisisCaseConfig caseBoat = config.crisisCases[0];
+            CrisisCaseConfig caseBridge = config.crisisCases[1];
+            CrisisCaseConfig caseSlope = config.crisisCases[2];
 
             Sprite hotspotGlowSprite = EnsureSpriteAsset(
                 GeneratedFolder + "/Hotspot_Glow.png",
@@ -205,6 +210,7 @@ namespace QingmingTransitionDemo.EditorTools
             GameObject worldRoot = new GameObject("World3D_Root");
             BuildSkyDomeAndDustMotes(worldRoot.transform, skyDomeMat, moteMat);
             Transform npcBoat, npcBridge, npcSlope;
+            Transform vignetteBoat = null, vignetteBridge = null, vignetteSlope = null;
             Transform boatTransform = null;
             List<Transform> riverRipples = new List<Transform>();
             List<Transform> shopBanners = new List<Transform>();
@@ -220,7 +226,7 @@ namespace QingmingTransitionDemo.EditorTools
                 BuildRiverAndBanks(worldRoot.transform, mats, riverRipples);
                 BuildRainbowBridge(worldRoot.transform, mats);
                 BuildRiverfrontShopsAndTrees(worldRoot.transform, mats, shopBanners);
-                BuildCrisisVignettesAndNPCs(worldRoot.transform, mats, out npcBoat, out npcBridge, out npcSlope, out boatTransform);
+                BuildCrisisVignettesAndNPCs(worldRoot.transform, mats, out npcBoat, out npcBridge, out npcSlope, out boatTransform, out vignetteBoat, out vignetteBridge, out vignetteSlope);
                 BuildDiegeticCrowdStallsAndBounds(worldRoot.transform, mats);
             }
 
@@ -378,40 +384,25 @@ namespace QingmingTransitionDemo.EditorTools
                 SetRef(so, "slicesContainer", slicesRT);
             });
 
-            // 3 Hotspots with separated peaceful layer & counter-scaled marker overlay
+            // 3 Hotspots driven by standalone CrisisCaseConfig ScriptableObjects
             ScrollHotspotItem hsBoat = CreateHotspot(
                 contentRT, builtinFont, hotspotGlowSprite, sealSprite, rippleMat,
-                "Hotspot_Boat", "船桅危悬", "桥下右侧漕船", "焦急的船老大",
-                "逆水漕船未及时放桅，眼看就要撞上虹桥拱顶。",
-                "船工齐力放倒高桅，漕船安然穿拱而过。",
-                "宋代漕运误期要罚扣银钱，但撞损官桥赔责更重；先抓抛缆稳住船身，再合力放倒高桅，方为上策。",
-                ProceduralArtGenerator.BoatUV, config.peacefulSprites[0], config.originalDetailSprites[0],
-                spawnBoat, lookBoat, npcBoat);
+                caseBoat, spawnBoat, lookBoat, npcBoat, vignetteBoat != null ? vignetteBoat.gameObject : null);
 
             ScrollHotspotItem hsBridge = CreateHotspot(
                 contentRT, builtinFont, hotspotGlowSprite, sealSprite, rippleMat,
-                "Hotspot_BridgeTop", "桥顶争道", "桥顶中央", "文官轿夫头领",
-                "文官轿马迎面相逢，桥顶狭窄互不相让，险象环生。",
-                "行人各自退让半步，轿马秩序井然交错通行。",
-                "宋代官场最重体面，切忌硬喝；借“急公好义、腾出桥面救桥下危船”递台阶，反能保全双方风度。",
-                ProceduralArtGenerator.BridgeTopUV, config.peacefulSprites[1], config.originalDetailSprites[1],
-                spawnBridge, lookBridge, npcBridge);
+                caseBridge, spawnBridge, lookBridge, npcBridge, vignetteBridge != null ? vignetteBridge.gameObject : null);
 
             ScrollHotspotItem hsSlope = CreateHotspot(
                 contentRT, builtinFont, hotspotGlowSprite, sealSprite, rippleMat,
-                "Hotspot_SlopeCart", "陡坡惊车", "桥坡左侧", "惊慌的拉车脚夫",
-                "重载大车行至陡坡险些失控滑落，路人急忙拉拽。",
-                "众人合力稳住车辕与拉绳，货车平稳顺坡下行。",
-                "满载瓷器的货车在下坡时不可硬顶；先安抚脚夫“人安货才能保”，借木楔垫轮并招呼众人拉尾减重。",
-                ProceduralArtGenerator.SlopeCartUV, config.peacefulSprites[2], config.originalDetailSprites[2],
-                spawnSlope, lookSlope, npcSlope);
+                caseSlope, spawnSlope, lookSlope, npcSlope, vignetteSlope != null ? vignetteSlope.gameObject : null);
 
             // Classical header plaque & bottom hint bar wrapped in CanvasGroup so they fade out during Portal dive
             GameObject chromeGO = new GameObject("ScrollChromeGroup", typeof(RectTransform));
             chromeGO.transform.SetParent(scrollCanvas.transform, false);
             StretchFull(chromeGO.GetComponent<RectTransform>());
             CanvasGroup scrollChromeCG = chromeGO.AddComponent<CanvasGroup>();
-            BuildScrollFrameUI(chromeGO.transform, builtinFont, out UnityEngine.UI.Button openColophonBtn, out UnityEngine.UI.Text scrollStatusText);
+            BuildScrollFrameUI(chromeGO.transform, builtinFont, out UnityEngine.UI.Button openColophonBtn, out UnityEngine.UI.Text openColophonLabel, out UnityEngine.UI.Image openColophonBg, out UnityEngine.UI.Text scrollStatusText);
 
             // Floating info card
             BuildFloatingInfoCard(
@@ -448,6 +439,7 @@ namespace QingmingTransitionDemo.EditorTools
                 out UnityEngine.UI.Image dlgResFill,
                 out UnityEngine.UI.Text dlgResVal,
                 out UnityEngine.UI.Text dlgReply,
+                out UnityEngine.UI.Text dlgDuplicateNotice,
                 out UnityEngine.UI.Text dlgJsonDebug,
                 out UnityEngine.UI.Button[] strategyBtns,
                 out UnityEngine.UI.Text[] strategyLabels,
@@ -458,18 +450,19 @@ namespace QingmingTransitionDemo.EditorTools
                 out UnityEngine.UI.Button closeDlgBtn);
             hud3DCanvas.gameObject.SetActive(false);
 
-            // Act 6: Tail Colophon Panel on ScrollCanvas
+            // Staff Reset HUD Canvas (semi-transparent corner button visible in ALL states)
+            Canvas staffHudCanvas = CreateOverlayCanvas("StaffHudCanvas", 95);
+            UnityEngine.UI.Button staffResetBtn = CreateButton(
+                staffHudCanvas.transform, "StaffResetButton", "重置演示 (F12)", builtinFont, 14,
+                new Color(0.18f, 0.16f, 0.14f, 0.62f), new Color(0.95f, 0.90f, 0.80f, 0.88f),
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(18f, 16f), new Vector2(138f, 34f),
+                customPivot: new Vector2(0f, 0f));
+
+            // Act 6: Tail Colophon Panel on ScrollCanvas (dedicated ColophonController)
             BuildColophonPanel(
                 scrollCanvas.transform, builtinFont, sealSprite,
-                out GameObject colophonRoot,
-                out UnityEngine.UI.Text colophonVerticalText,
-                out GameObject colophonSealRoot,
-                out UnityEngine.UI.Text colophonSealCharText,
-                out UnityEngine.UI.Text colophonSummaryText,
-                out UnityEngine.UI.Text colophonToastText,
-                out UnityEngine.UI.Button saveBtn,
-                out UnityEngine.UI.Button continueBtn,
-                out UnityEngine.UI.Button replayBtn);
+                chromeGO, staffResetBtn.gameObject,
+                out ColophonController colophonController);
 
             // Ink Wash Transition Overlay Canvas (topmost)
             Canvas inkOverlayCanvas = CreateOverlayCanvas("InkOverlayCanvas", 100);
@@ -482,7 +475,7 @@ namespace QingmingTransitionDemo.EditorTools
             inkOverlayImage.color = Color.white;
             inkOverlayImage.raycastTarget = false;
 
-            // DemoController (ScrollTransitionController + DialogueAndReferenceUIController + ChineseSafeFontApplier)
+            // DemoController (ExperienceStateMachine + ScrollTransitionController + DialogueAndReferenceUIController + ChineseSafeFontApplier)
             GameObject controllerGO = new GameObject("DemoController");
 
             ChineseSafeFontApplier fontApplier = controllerGO.AddComponent<ChineseSafeFontApplier>();
@@ -490,10 +483,22 @@ namespace QingmingTransitionDemo.EditorTools
             {
                 SetRef(so, "customChineseFont", config.customChineseFont);
                 SerializedProperty rootsProp = so.FindProperty("targetRoots");
-                rootsProp.arraySize = 3;
+                rootsProp.arraySize = 4;
                 rootsProp.GetArrayElementAtIndex(0).objectReferenceValue = scrollCanvas.gameObject;
                 rootsProp.GetArrayElementAtIndex(1).objectReferenceValue = hud3DCanvas.gameObject;
-                rootsProp.GetArrayElementAtIndex(2).objectReferenceValue = inkOverlayCanvas.gameObject;
+                rootsProp.GetArrayElementAtIndex(2).objectReferenceValue = staffHudCanvas.gameObject;
+                rootsProp.GetArrayElementAtIndex(3).objectReferenceValue = inkOverlayCanvas.gameObject;
+            });
+
+            ExperienceStateMachine stateMachine = controllerGO.AddComponent<ExperienceStateMachine>();
+            UnityEngine.UI.GraphicRaycaster scrollRaycaster = scrollCanvas.GetComponent<UnityEngine.UI.GraphicRaycaster>();
+            WireSerialized(stateMachine, so =>
+            {
+                SetRef(so, "scrollCanvasRaycaster", scrollRaycaster);
+                SetRef(so, "playerController", fpsController);
+                SetRef(so, "playerCharacterController", cc);
+                SetRef(so, "worldAnimator", worldAnimator);
+                SetRef(so, "audioController", audioController);
             });
 
             DialogueAndReferenceUIController dlgController = controllerGO.AddComponent<DialogueAndReferenceUIController>();
@@ -515,6 +520,7 @@ namespace QingmingTransitionDemo.EditorTools
                 SetRef(so, "resolutionBarFill", dlgResFill);
                 SetRef(so, "resolutionValueText", dlgResVal);
                 SetRef(so, "dialogueReplyText", dlgReply);
+                SetRef(so, "duplicateNoticeText", dlgDuplicateNotice);
                 SetRef(so, "dialogueJsonDebugText", dlgJsonDebug);
 
                 SerializedProperty sBtns = so.FindProperty("strategyButtons");
@@ -532,22 +538,18 @@ namespace QingmingTransitionDemo.EditorTools
                 SetRef(so, "voiceSimButton", voiceBtn);
                 SetRef(so, "voiceSimLabel", voiceLabel);
                 SetRef(so, "closeDialogueButton", closeDlgBtn);
-
-                SetRef(so, "colophonPanelRoot", colophonRoot);
-                SetRef(so, "colophonVerticalText", colophonVerticalText);
-                SetRef(so, "colophonSealRoot", colophonSealRoot);
-                SetRef(so, "colophonSealCharText", colophonSealCharText);
-                SetRef(so, "colophonSummaryText", colophonSummaryText);
-                SetRef(so, "colophonToastText", colophonToastText);
-                SetRef(so, "saveSouvenirButton", saveBtn);
-                SetRef(so, "continueScrollButton", continueBtn);
-                SetRef(so, "replayDemoButton", replayBtn);
             });
 
             ScrollTransitionController controller = controllerGO.AddComponent<ScrollTransitionController>();
             WireSerialized(controller, so =>
             {
                 SetRef(so, "demoConfig", config);
+                SetRef(so, "stateMachine", stateMachine);
+                SetRef(so, "colophonController", colophonController);
+                SetRef(so, "worldAnimator", worldAnimator);
+                SetRef(so, "world3DRoot", worldRoot.transform);
+                so.FindProperty("exhibitionMode").enumValueIndex = (int)config.exhibitionMode;
+
                 SetRef(so, "scrollMapSprite", config.scrollFullSprite);
                 SetRef(so, "silkGrainTexture", config.silkGrainTexture);
                 so.FindProperty("silkGrainAlpha").floatValue = config.silkGrainIntensity;
@@ -592,7 +594,10 @@ namespace QingmingTransitionDemo.EditorTools
                 SetRef(so, "enterButton", enterBtn);
                 SetRef(so, "closeCardButton", closeCardBtn);
                 SetRef(so, "openColophonButton", openColophonBtn);
+                SetRef(so, "openColophonButtonLabel", openColophonLabel);
+                SetRef(so, "openColophonButtonBg", openColophonBg);
                 SetRef(so, "scrollStatusText", scrollStatusText);
+                SetRef(so, "staffResetButton", staffResetBtn);
 
                 SetRef(so, "arrivalCaptionGroup", captionGroup);
                 SetRef(so, "arrivalCaptionText", captionText);
@@ -610,11 +615,11 @@ namespace QingmingTransitionDemo.EditorTools
             EditorGUIUtility.PingObject(sceneAsset);
 
             Debug.Log(
-                "[QingmingDemo] 《画中一刻：虹桥疑案》升级版原型搭建完成（包 A + B + C 全量已就绪）！\n" +
-                $"场景：{ScenePath}  |  持久化配置：{ConfigPath}\n" +
-                "• 2D 长卷：开场由右向左展卷 / 拖拽 / 滚轮缩放(多切片支持) / 热点缩放补偿 / 卷尾竖排题跋+鉴藏印\n" +
-                "• 3D 虹桥(19m跨度)：轻绢本三层滤镜（Volume + 深度拉普拉斯细描边 + 正片叠底宣纸纹）\n" +
-                "• 交互键位：WASD | 鼠标(按住Alt或按C解锁光标) | Tab 真迹对照窗 | E 当面调解(本地JSON模拟LLM) | Shift+E 快速化解 | Q/Esc 退卷 | F12 复位");
+                "[QingmingDemo] 《画中一刻：虹桥疑案》v1.1 架构升级场景搭建完成！\n" +
+                $"场景：{ScenePath}  |  主配置：{ConfigPath}  |  案件配置：{ConfigsFolder}/Case_*.asset\n" +
+                "• 7 状态机 + 2D 严格隔离 + UI 射线锁 + 3 处独立 CrisisCaseConfig（支持一键 isEnabled 开关）\n" +
+                "• 双模式(SingleCaseQuickPlay/FullScrollMode) + 角落【重置演示】按钮 + 120s 智能待机（Dialogue 暂停）\n" +
+                "• 9 字段 JSON 对话契约 + 重复句防刷分 + 确定性三维度计分与 PNG 区域裁剪导出纪念长图");
         }
 
         // -------------------------------------------------------------------------
@@ -683,9 +688,135 @@ namespace QingmingTransitionDemo.EditorTools
                 }
             }
 
+            config.crisisCases = new List<CrisisCaseConfig>
+            {
+                LoadOrCreateCrisisCase(
+                    ConfigsFolder + "/Case_Boat.asset",
+                    "Boat", "船桅危悬", "桥下右侧漕船",
+                    "逆水漕船未及时放桅，眼看就要撞上虹桥拱顶。",
+                    "船工齐力放倒高桅，漕船安然穿拱而过。",
+                    "宋代漕运误期要罚扣银钱，但撞损官桥赔责更重；先抓抛缆稳住船身，再合力放倒高桅，方为上策。",
+                    ProceduralArtGenerator.BoatUV,
+                    config.peacefulSprites[0],
+                    config.originalDetailSprites[0],
+                    "Spawn_Boat", "Look_Boat", "Boat_Crisis", "NPC_BoatCaptain",
+                    "焦急的船老大",
+                    "哎哟！汴河水急，这船官粮误了申时交割东家非剥了我的皮不可……你站桥头嚷嚷什么，哪有工夫慢腾腾放桅！",
+                    new[]
+                    {
+                        "风急浪高，我手下弟兄都在盯着缆绳，客官可有稳船之法？",
+                        "您说的也有几分道理……若桥上真能抛缆帮一把，我便敢叫人缓放桅杆。",
+                        "事不宜迟，大伙齐心先稳船身，再按一二三放倒高桅！"
+                    },
+                    forceRegenerate),
+                LoadOrCreateCrisisCase(
+                    ConfigsFolder + "/Case_BridgeTop.asset",
+                    "BridgeTop", "桥顶争道", "桥顶中央",
+                    "文官轿马迎面相逢，桥顶狭窄互不相让，险象环生。",
+                    "行人各自退让半步，轿马秩序井然交错通行。",
+                    "宋代官场最重体面，切忌硬喝；借“急公好义、腾出桥面救桥下危船”递台阶，反能保全双方风度。",
+                    ProceduralArtGenerator.BridgeTopUV,
+                    config.peacefulSprites[1],
+                    config.originalDetailSprites[1],
+                    "Spawn_BridgeTop", "Look_BridgeTop", "Top_Conflict", "NPC_SedanLeader",
+                    "文官轿夫头领",
+                    "休得无礼！我家大人奉差过桥，对面那武官马队仗着人多寸步不让，难道要我文官大轿先倒退丢了体面？",
+                    new[]
+                    {
+                        "主家礼数不可轻废，客官若只想强压，怕是更难劝动。",
+                        "倘若能保全府上体面，又不耽误桥下救急，我等倒愿听您一劝。",
+                        "既是为救桥下危船、成全仁义美名，我等先退半步又何妨！"
+                    },
+                    forceRegenerate),
+                LoadOrCreateCrisisCase(
+                    ConfigsFolder + "/Case_SlopeCart.asset",
+                    "SlopeCart", "陡坡惊车", "桥坡左侧",
+                    "重载大车行至陡坡险些失控滑落，路人急忙拉拽。",
+                    "众人合力稳住车辕与拉绳，货车平稳顺坡下行。",
+                    "满载瓷器的货车在下坡时不可硬顶；先安抚脚夫“人安货才能保”，借木楔垫轮并招呼众人拉尾减重。",
+                    ProceduralArtGenerator.SlopeCartUV,
+                    config.peacefulSprites[2],
+                    config.originalDetailSprites[2],
+                    "Spawn_SlopeCart", "Look_SlopeCart", "Slope_Cart", "NPC_CartDriver",
+                    "惊慌的拉车脚夫",
+                    "糟了糟了！车上全是贵重瓷器，下坡太陡拽不住了！万一翻了车我一辈子也赔不起呀！",
+                    new[]
+                    {
+                        "车太重了，我双腿发软，得先找东西垫住车轮才行！",
+                        "有人帮着拉车尾减重，我这口气总算缓过来一点。",
+                        "快拿木楔垫轮，大伙拉紧绳索，稳住车辕慢慢溜下坡！"
+                    },
+                    forceRegenerate)
+            };
+
             EditorUtility.SetDirty(config);
             AssetDatabase.SaveAssets();
             return config;
+        }
+
+        private static CrisisCaseConfig LoadOrCreateCrisisCase(
+            string assetPath,
+            string caseId,
+            string title,
+            string subtitle,
+            string briefPrompt,
+            string peacefulDescription,
+            string historicalTip,
+            Vector2 normalizedPos,
+            Sprite calmSprite,
+            Sprite detailSprite,
+            string spawnName,
+            string lookName,
+            string vignetteName,
+            string npcObjName,
+            string npcName,
+            string openingLine,
+            string[] fallbackLines,
+            bool forceRegenerate)
+        {
+            CrisisCaseConfig cfg = AssetDatabase.LoadAssetAtPath<CrisisCaseConfig>(assetPath);
+            bool isNew = cfg == null;
+            if (isNew)
+            {
+                cfg = ScriptableObject.CreateInstance<CrisisCaseConfig>();
+                cfg.isEnabled = true;
+                cfg.calmLayerAnchoredRect = new Rect(0f, 0f, 340f, 340f);
+                AssetDatabase.CreateAsset(cfg, assetPath);
+            }
+
+            if (isNew || forceRegenerate)
+            {
+                cfg.caseId = caseId;
+                cfg.title = title;
+                cfg.subtitle = subtitle;
+                cfg.briefPrompt = briefPrompt;
+                cfg.peacefulDescription = peacefulDescription;
+                cfg.historicalTip = historicalTip;
+                cfg.hotspotNormalizedPos = normalizedPos;
+                cfg.spawnPointName = spawnName;
+                cfg.lookTargetName = lookName;
+                cfg.vignetteRootName = vignetteName;
+                cfg.npcObjectName = npcObjName;
+                cfg.npcName = npcName;
+                cfg.openingLine = openingLine;
+                cfg.fallbackScriptLines = fallbackLines;
+                if (isNew)
+                {
+                    cfg.calmLayerAnchoredRect = new Rect(0f, 0f, 340f, 340f);
+                }
+            }
+
+            if (cfg.calmLayerSprite == null || forceRegenerate)
+            {
+                cfg.calmLayerSprite = calmSprite;
+            }
+            if (cfg.originalDetailSprite == null || forceRegenerate)
+            {
+                cfg.originalDetailSprite = detailSprite;
+            }
+
+            EditorUtility.SetDirty(cfg);
+            return cfg;
         }
 
         private static void EnsureFolder(string path)
@@ -1227,7 +1358,10 @@ namespace QingmingTransitionDemo.EditorTools
             out Transform npcBoat,
             out Transform npcBridge,
             out Transform npcSlope,
-            out Transform boatOut)
+            out Transform boatOut,
+            out Transform vignetteBoatOut,
+            out Transform vignetteBridgeOut,
+            out Transform vignetteSlopeOut)
         {
             Transform vignettes = new GameObject("HotspotVignettes").transform;
             vignettes.SetParent(parent, false);
@@ -1235,6 +1369,7 @@ namespace QingmingTransitionDemo.EditorTools
             // 1. Boat_Crisis (South-East river approaching arch NW, mast leaning up-left toward arch) + dockside NPC_BoatCaptain
             Transform boat = new GameObject("Boat_Crisis").transform;
             boatOut = boat;
+            vignetteBoatOut = boat;
             boat.SetParent(vignettes, false);
             boat.position = new Vector3(4.8f, 0.12f, -6.8f);
             boat.rotation = Quaternion.Euler(0f, -24f, 0f);
@@ -1251,6 +1386,7 @@ namespace QingmingTransitionDemo.EditorTools
 
             // 2. Top_Conflict (with colliders so player can't walk through sedan/horse) + NPC_SedanLeader
             Transform conflict = new GameObject("Top_Conflict").transform;
+            vignetteBridgeOut = conflict;
             conflict.SetParent(vignettes, false);
             conflict.position = new Vector3(-0.2f, BridgeRise + BankTopY, 0.35f);
             CreateBox(conflict, "SedanBody", new Vector3(-1.35f, 0.85f, 0f), new Vector3(1.05f, 1.25f, 0.95f), Vector3.zero, mats["FigureAccent"], withCollider: true);
@@ -1265,6 +1401,7 @@ namespace QingmingTransitionDemo.EditorTools
 
             // 3. Slope_Cart (with collider on cart bed) + NPC_CartDriver
             Transform cart = new GameObject("Slope_Cart").transform;
+            vignetteSlopeOut = cart;
             cart.SetParent(vignettes, false);
             float cartX = -5.8f;
             float cartY = BridgeDeckY(cartX);
@@ -1463,20 +1600,24 @@ namespace QingmingTransitionDemo.EditorTools
             Sprite glowSprite,
             Sprite sealSprite,
             Material rippleMat,
-            string id,
-            string title,
-            string subtitle,
-            string npcName,
-            string crisisDesc,
-            string peacefulDesc,
-            string historicalTip,
-            Vector2 uv,
-            Sprite peacefulSprite,
-            Sprite detailSprite,
+            CrisisCaseConfig caseConfig,
             Transform spawnPoint,
             Transform lookAtTarget,
-            Transform npcTarget)
+            Transform npcTarget,
+            GameObject vignetteRoot)
         {
+            string id = $"Hotspot_{caseConfig.caseId}";
+            string title = caseConfig.title;
+            string subtitle = caseConfig.subtitle;
+            string npcName = caseConfig.npcName;
+            string crisisDesc = caseConfig.briefPrompt;
+            string peacefulDesc = caseConfig.peacefulDescription;
+            string historicalTip = caseConfig.historicalTip;
+            Vector2 uv = caseConfig.hotspotNormalizedPos;
+            Sprite peacefulSprite = caseConfig.calmLayerSprite;
+            Sprite detailSprite = caseConfig.originalDetailSprite;
+            Rect calmRect = caseConfig.calmLayerAnchoredRect;
+
             GameObject root = new GameObject(id, typeof(RectTransform));
             root.transform.SetParent(scrollContent, false);
             RectTransform rt = root.GetComponent<RectTransform>();
@@ -1486,13 +1627,16 @@ namespace QingmingTransitionDemo.EditorTools
             rt.sizeDelta = new Vector2(360f, 360f);
             rt.anchoredPosition = new Vector2((uv.x - 0.5f) * ScrollWidth, (uv.y - 0.5f) * ScrollHeight);
 
-            // Peaceful layer scales 1:1 with the scroll painting
+            // Peaceful layer scales 1:1 with the scroll painting and obeys calmLayerAnchoredRect
             GameObject patchGO = new GameObject("PeacefulLayerImage", typeof(RectTransform));
             patchGO.transform.SetParent(root.transform, false);
             RectTransform patchRT = patchGO.GetComponent<RectTransform>();
             patchRT.anchorMin = new Vector2(0.5f, 0.5f);
             patchRT.anchorMax = new Vector2(0.5f, 0.5f);
-            patchRT.sizeDelta = new Vector2(340f, 340f);
+            patchRT.anchoredPosition = new Vector2(calmRect.x, calmRect.y);
+            patchRT.sizeDelta = calmRect.width > 1f && calmRect.height > 1f
+                ? new Vector2(calmRect.width, calmRect.height)
+                : new Vector2(340f, 340f);
             UnityEngine.UI.Image patchImg = patchGO.AddComponent<UnityEngine.UI.Image>();
             patchImg.sprite = peacefulSprite;
             patchImg.material = rippleMat;
@@ -1550,6 +1694,7 @@ namespace QingmingTransitionDemo.EditorTools
             ScrollHotspotItem item = root.AddComponent<ScrollHotspotItem>();
             WireSerialized(item, so =>
             {
+                SetRef(so, "caseConfig", caseConfig);
                 so.FindProperty("hotspotId").stringValue = id;
                 so.FindProperty("title").stringValue = title;
                 so.FindProperty("subtitle").stringValue = subtitle;
@@ -1561,6 +1706,7 @@ namespace QingmingTransitionDemo.EditorTools
                 SetRef(so, "spawnPoint", spawnPoint);
                 SetRef(so, "lookAtTarget", lookAtTarget);
                 SetRef(so, "npcTarget", npcTarget);
+                SetRef(so, "vignetteRoot", vignetteRoot);
                 SetRef(so, "peacefulLayerSprite", peacefulSprite);
                 SetRef(so, "originalDetailSprite", detailSprite);
                 SetRef(so, "peacefulLayerImage", patchImg);
@@ -1575,7 +1721,13 @@ namespace QingmingTransitionDemo.EditorTools
             return item;
         }
 
-        private static void BuildScrollFrameUI(Transform canvasRoot, Font font, out UnityEngine.UI.Button openColophonBtn, out UnityEngine.UI.Text statusText)
+        private static void BuildScrollFrameUI(
+            Transform canvasRoot,
+            Font font,
+            out UnityEngine.UI.Button openColophonBtn,
+            out UnityEngine.UI.Text openColophonLabel,
+            out UnityEngine.UI.Image openColophonBg,
+            out UnityEngine.UI.Text statusText)
         {
             GameObject header = new GameObject("ScrollHeader", typeof(RectTransform));
             header.transform.SetParent(canvasRoot, false);
@@ -1584,18 +1736,20 @@ namespace QingmingTransitionDemo.EditorTools
             hrt.anchorMax = new Vector2(0f, 1f);
             hrt.pivot = new Vector2(0f, 1f);
             hrt.anchoredPosition = new Vector2(36f, -28f);
-            hrt.sizeDelta = new Vector2(520f, 76f);
+            hrt.sizeDelta = new Vector2(560f, 78f);
             UnityEngine.UI.Image hbg = header.AddComponent<UnityEngine.UI.Image>();
             hbg.color = new Color(0.18f, 0.16f, 0.14f, 0.74f);
             hbg.raycastTarget = false;
             CreateAnchoredText(header.transform, "HeaderText", "画中一刻：虹桥疑案", font, 24, HexColor("#F2E6CC"),
-                new Vector2(22f, -12f), new Vector2(320f, 34f), TextAnchor.MiddleLeft);
-            statusText = CreateAnchoredText(header.transform, "StatusText", "已平顺 0/3 处", font, 16, HexColor("#D7C39B"),
-                new Vector2(22f, -46f), new Vector2(300f, 22f), TextAnchor.MiddleLeft);
+                new Vector2(22f, -12f), new Vector2(350f, 34f), TextAnchor.MiddleLeft);
+            statusText = CreateAnchoredText(header.transform, "StatusText", "单案快玩 · 已平顺 0/3 处", font, 15, HexColor("#D7C39B"),
+                new Vector2(22f, -48f), new Vector2(360f, 22f), TextAnchor.MiddleLeft);
 
             openColophonBtn = CreateButton(header.transform, "OpenColophonButton", "展阅卷尾题跋", font, 17,
                 HexColor("#8C3A2B"), HexColor("#F7EFE0"),
-                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-18f, 0f), new Vector2(142f, 44f));
+                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-18f, 0f), new Vector2(154f, 44f));
+            openColophonBg = openColophonBtn.GetComponent<UnityEngine.UI.Image>();
+            openColophonLabel = openColophonBtn.GetComponentInChildren<UnityEngine.UI.Text>();
 
             GameObject hintBar = new GameObject("ScrollHintBar", typeof(RectTransform));
             hintBar.transform.SetParent(canvasRoot, false);
@@ -1681,6 +1835,7 @@ namespace QingmingTransitionDemo.EditorTools
             out UnityEngine.UI.Image dlgResFill,
             out UnityEngine.UI.Text dlgResVal,
             out UnityEngine.UI.Text dlgReply,
+            out UnityEngine.UI.Text dlgDuplicateNotice,
             out UnityEngine.UI.Text dlgJsonDebug,
             out UnityEngine.UI.Button[] strategyBtns,
             out UnityEngine.UI.Text[] strategyLabels,
@@ -1867,7 +2022,9 @@ namespace QingmingTransitionDemo.EditorTools
             voiceLabel = voiceBtn.GetComponentInChildren<UnityEngine.UI.Text>();
 
             dlgJsonDebug = CreateAnchoredText(dialogueRoot.transform, "JsonDebugText", "", font, 13, HexColor("#7A6A55"),
-                new Vector2(28f, -318f), new Vector2(924f, 20f), TextAnchor.MiddleLeft);
+                new Vector2(28f, -318f), new Vector2(540f, 20f), TextAnchor.MiddleLeft);
+            dlgDuplicateNotice = CreateAnchoredText(dialogueRoot.transform, "DuplicateNoticeText", "", font, 13, HexColor("#B03628"),
+                new Vector2(576f, -318f), new Vector2(376f, 20f), TextAnchor.MiddleRight);
 
             dialogueRoot.SetActive(false);
 
@@ -1932,71 +2089,119 @@ namespace QingmingTransitionDemo.EditorTools
             Transform canvasRoot,
             Font font,
             Sprite sealSprite,
-            out GameObject panelRoot,
-            out UnityEngine.UI.Text verticalText,
-            out GameObject sealRoot,
-            out UnityEngine.UI.Text sealCharText,
-            out UnityEngine.UI.Text summaryText,
-            out UnityEngine.UI.Text toastText,
-            out UnityEngine.UI.Button saveBtn,
-            out UnityEngine.UI.Button continueBtn,
-            out UnityEngine.UI.Button replayBtn)
+            GameObject scrollChromeObj,
+            GameObject staffResetBtnObj,
+            out ColophonController colophonController)
         {
-            panelRoot = new GameObject("ColophonPanel", typeof(RectTransform));
+            GameObject panelRoot = new GameObject("ColophonPanel", typeof(RectTransform));
             panelRoot.transform.SetParent(canvasRoot, false);
             RectTransform rt = panelRoot.GetComponent<RectTransform>();
             rt.anchorMin = new Vector2(0.5f, 0.5f);
             rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2(740f, 640f);
+            rt.sizeDelta = new Vector2(820f, 640f);
 
             UnityEngine.UI.Image bg = panelRoot.AddComponent<UnityEngine.UI.Image>();
-            bg.color = new Color(0.95f, 0.91f, 0.81f, 0.96f);
+            bg.color = new Color(0.95f, 0.91f, 0.81f, 0.97f);
             bg.raycastTarget = true;
 
             UnityEngine.UI.Outline outline = panelRoot.AddComponent<UnityEngine.UI.Outline>();
             outline.effectColor = HexColor("#7A5E41");
             outline.effectDistance = new Vector2(3f, -3f);
 
-            CreateAnchoredText(panelRoot.transform, "Heading", "卷尾题跋  ·  鉴藏评定", font, 28, HexColor("#2B2826"),
-                new Vector2(40f, -26f), new Vector2(420f, 38f), TextAnchor.MiddleLeft);
+            CreateAnchoredText(panelRoot.transform, "Heading", "卷尾题跋  ·  鉴藏评定", font, 30, HexColor("#2B2826"),
+                new Vector2(44f, -26f), new Vector2(520f, 40f), TextAnchor.MiddleLeft);
 
-            // Traditional vertical right-to-left calligraphy block
-            verticalText = CreateAnchoredText(panelRoot.transform, "VerticalCalligraphy", "", font, 26, HexColor("#2F2721"),
-                new Vector2(160f, -92f), new Vector2(520f, 400f), TextAnchor.MiddleCenter);
-            verticalText.lineSpacing = 1.25f;
+            UnityEngine.UI.Text scoresDetailText = CreateAnchoredText(panelRoot.transform, "ScoresDetailText",
+                "宋代礼俗理解 0/10   ·   沟通策略 0/10   ·   化解效率 0/10   ·   总分 0/30",
+                font, 18, HexColor("#7A5D41"),
+                new Vector2(44f, -78f), new Vector2(732f, 30f), TextAnchor.MiddleLeft);
 
-            // Large vermilion appraisal seal ("神品" / "妙品" / "逸品")
-            sealRoot = new GameObject("ColophonAppraisalSeal", typeof(RectTransform));
+            UnityEngine.UI.Text caseOutcomesText = CreateAnchoredText(panelRoot.transform, "CaseOutcomesText",
+                "", font, 16, HexColor("#5E4833"),
+                new Vector2(44f, -112f), new Vector2(732f, 28f), TextAnchor.MiddleLeft);
+
+            // Framed warm-paper prose box for 80–120 char semi-classical review quoting 1–2 player utterances
+            GameObject proseBG = new GameObject("ProseBox", typeof(RectTransform));
+            proseBG.transform.SetParent(panelRoot.transform, false);
+            RectTransform pRT = proseBG.GetComponent<RectTransform>();
+            pRT.anchorMin = new Vector2(0f, 1f);
+            pRT.anchorMax = new Vector2(0f, 1f);
+            pRT.pivot = new Vector2(0f, 1f);
+            pRT.anchoredPosition = new Vector2(44f, -156f);
+            pRT.sizeDelta = new Vector2(590f, 326f);
+            UnityEngine.UI.Image pImg = proseBG.AddComponent<UnityEngine.UI.Image>();
+            pImg.color = new Color(0.90f, 0.85f, 0.73f, 0.65f);
+            pImg.raycastTarget = false;
+            UnityEngine.UI.Outline pLine = proseBG.AddComponent<UnityEngine.UI.Outline>();
+            pLine.effectColor = new Color(0.48f, 0.37f, 0.25f, 0.40f);
+            pLine.effectDistance = new Vector2(1f, -1f);
+
+            UnityEngine.UI.Text reviewText = CreateAnchoredText(proseBG.transform, "ColophonReviewText", "", font, 22, HexColor("#2F2721"),
+                new Vector2(28f, -26f), new Vector2(534f, 274f), TextAnchor.MiddleLeft);
+            reviewText.lineSpacing = 1.45f;
+
+            // Large vermilion appraisal seal ("神品" / "妙品" / "逸品" / "待察")
+            GameObject sealRoot = new GameObject("ColophonAppraisalSeal", typeof(RectTransform));
             sealRoot.transform.SetParent(panelRoot.transform, false);
             RectTransform srt = sealRoot.GetComponent<RectTransform>();
-            srt.anchorMin = new Vector2(0f, 0.5f);
-            srt.anchorMax = new Vector2(0f, 0.5f);
+            srt.anchorMin = new Vector2(1f, 0.5f);
+            srt.anchorMax = new Vector2(1f, 0.5f);
             srt.pivot = new Vector2(0.5f, 0.5f);
-            srt.anchoredPosition = new Vector2(94f, -40f);
-            srt.sizeDelta = new Vector2(104f, 104f);
+            srt.anchoredPosition = new Vector2(-106f, 0f);
+            srt.sizeDelta = new Vector2(114f, 114f);
             UnityEngine.UI.Image sealImg = sealRoot.AddComponent<UnityEngine.UI.Image>();
             sealImg.sprite = sealSprite;
             sealImg.color = Color.white;
             sealImg.raycastTarget = false;
-            sealCharText = CreateText(sealRoot.transform, "Rank", "神品", font, 30, HexColor("#F8EFE0"), TextAnchor.MiddleCenter);
+            UnityEngine.UI.Text sealCharText = CreateText(sealRoot.transform, "Rank", "待察", font, 32, HexColor("#F8EFE0"), TextAnchor.MiddleCenter);
 
-            summaryText = CreateAnchoredText(panelRoot.transform, "SummaryText", "", font, 18, HexColor("#6F583E"),
-                new Vector2(40f, -504f), new Vector2(660f, 30f), TextAnchor.MiddleCenter);
-            toastText = CreateAnchoredText(panelRoot.transform, "ToastText", "", font, 15, HexColor("#4A7A68"),
-                new Vector2(40f, -536f), new Vector2(660f, 24f), TextAnchor.MiddleCenter);
+            UnityEngine.UI.Text toastText = CreateAnchoredText(panelRoot.transform, "ToastText", "", font, 14, HexColor("#3F6A58"),
+                new Vector2(44f, -498f), new Vector2(732f, 44f), TextAnchor.MiddleCenter);
 
-            saveBtn = CreateButton(panelRoot.transform, "SaveSouvenirButton", "保存纪念长图", font, 18,
+            UnityEngine.UI.Button saveBtn = CreateButton(panelRoot.transform, "SaveSouvenirButton", "保存纪念长图", font, 18,
                 HexColor("#A83024"), HexColor("#F7EFE0"),
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-190f, 26f), new Vector2(170f, 44f), customPivot: new Vector2(0.5f, 0f));
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-200f, 30f), new Vector2(184f, 44f), customPivot: new Vector2(0.5f, 0f));
 
-            continueBtn = CreateButton(panelRoot.transform, "ContinueScrollButton", "继续赏卷", font, 18,
+            UnityEngine.UI.Button continueBtn = CreateButton(panelRoot.transform, "ContinueScrollButton", "继续赏卷", font, 18,
                 HexColor("#5C4733"), HexColor("#F7EFE0"),
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 26f), new Vector2(150f, 44f), customPivot: new Vector2(0.5f, 0f));
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 30f), new Vector2(154f, 44f), customPivot: new Vector2(0.5f, 0f));
 
-            replayBtn = CreateButton(panelRoot.transform, "ReplayDemoButton", "重新展卷 (F12)", font, 18,
+            UnityEngine.UI.Button replayBtn = CreateButton(panelRoot.transform, "ReplayDemoButton", "重新展卷 (F12)", font, 18,
                 new Color(0.24f, 0.21f, 0.18f, 0.85f), HexColor("#F2E6CC"),
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(190f, 26f), new Vector2(170f, 44f), customPivot: new Vector2(0.5f, 0f));
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(200f, 30f), new Vector2(180f, 44f), customPivot: new Vector2(0.5f, 0f));
+
+            colophonController = panelRoot.AddComponent<ColophonController>();
+            WireSerialized(colophonController, so =>
+            {
+                SetRef(so, "colophonPanelRoot", panelRoot);
+                SetRef(so, "colophonCaptureRect", rt);
+                SetRef(so, "scoresDetailText", scoresDetailText);
+                SetRef(so, "caseOutcomesText", caseOutcomesText);
+                SetRef(so, "colophonReviewText", reviewText);
+                SetRef(so, "colophonSealRoot", sealRoot);
+                SetRef(so, "colophonSealCharText", sealCharText);
+                SetRef(so, "colophonToastText", toastText);
+                SetRef(so, "saveSouvenirButton", saveBtn);
+                SetRef(so, "continueScrollButton", continueBtn);
+                SetRef(so, "replayDemoButton", replayBtn);
+
+                SerializedProperty hiddenProp = so.FindProperty("hiddenDuringCaptureObjects");
+                List<GameObject> toHide = new List<GameObject>
+                {
+                    saveBtn.gameObject,
+                    continueBtn.gameObject,
+                    replayBtn.gameObject,
+                    toastText.gameObject
+                };
+                if (staffResetBtnObj != null) toHide.Add(staffResetBtnObj);
+                if (scrollChromeObj != null) toHide.Add(scrollChromeObj);
+                hiddenProp.arraySize = toHide.Count;
+                for (int i = 0; i < toHide.Count; i++)
+                {
+                    hiddenProp.GetArrayElementAtIndex(i).objectReferenceValue = toHide[i];
+                }
+            });
 
             panelRoot.SetActive(false);
         }

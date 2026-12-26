@@ -1,15 +1,21 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace QingmingTransitionDemo
 {
     /// <summary>
-    /// Persistent configuration asset storing replaceable artwork, audio clips, fonts, and prefabs.
+    /// Persistent configuration asset storing modular crisis configs, exhibition mode,
+    /// replaceable artwork, audio clips, fonts, and prefabs.
     /// Re-running Tools -> Qingming Demo -> Build Transition Demo Scene reads from this asset so
-    /// user-assigned formal art and audio are never overwritten.
+    /// user-assigned formal art, audio, and case toggles are never overwritten.
     /// </summary>
     [CreateAssetMenu(fileName = "QingmingDemoConfig", menuName = "Qingming Demo/Demo Config")]
     public class QingmingDemoConfig : ScriptableObject
     {
+        [Header("0. 展台模式与三处模块化险情配置")]
+        public ExhibitionMode exhibitionMode = ExhibitionMode.SingleCaseQuickPlay;
+        public List<CrisisCaseConfig> crisisCases = new List<CrisisCaseConfig>();
+
         [Header("1. 2D 长卷与切片（支持多图无缝拼接高清长卷）")]
         public Sprite scrollFullSprite;
         [Tooltip("若填入多张切片（如张择端真迹分块），将按顺序横向无缝拼接，优先于单张 Scroll Full Sprite。")]

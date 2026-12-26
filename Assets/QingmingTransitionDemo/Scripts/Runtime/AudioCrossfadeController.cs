@@ -81,6 +81,7 @@ namespace QingmingTransitionDemo
         {
             StopAllFadeCoroutines();
             Set3DAmbienceNormalized(0f);
+            Set3DSpatialSourcesEnabled(false);
             currentBgmNormalized = 1f;
             if (IsPlayable(scrollBgmSource))
             {
@@ -88,6 +89,52 @@ namespace QingmingTransitionDemo
                 if (!scrollBgmSource.isPlaying)
                 {
                     scrollBgmSource.Play();
+                }
+            }
+        }
+
+        public void Set3DSpatialSourcesEnabled(bool enabledState)
+        {
+            if (riverAmbience3DSource != null)
+            {
+                if (!enabledState)
+                {
+                    if (riverAmbience3DSource.isPlaying) riverAmbience3DSource.Stop();
+                    riverAmbience3DSource.volume = 0f;
+                }
+                riverAmbience3DSource.enabled = enabledState;
+            }
+            if (crowdAmbience3DSource != null)
+            {
+                if (!enabledState)
+                {
+                    if (crowdAmbience3DSource.isPlaying) crowdAmbience3DSource.Stop();
+                    crowdAmbience3DSource.volume = 0f;
+                }
+                crowdAmbience3DSource.enabled = enabledState;
+            }
+        }
+
+        public void StopAllAudio()
+        {
+            StopAllFadeCoroutines();
+            current3DNormalized = 0f;
+            currentBgmNormalized = 0f;
+
+            AudioSource[] all =
+            {
+                scrollBgmSource,
+                brushDipSfxSource,
+                resolveSealSfxSource,
+                riverAmbience3DSource,
+                crowdAmbience3DSource
+            };
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != null)
+                {
+                    all[i].Stop();
+                    all[i].volume = 0f;
                 }
             }
         }

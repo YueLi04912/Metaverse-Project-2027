@@ -4,16 +4,6 @@ using UnityEngine;
 
 namespace QingmingTransitionDemo
 {
-    public enum TransitionDemoState
-    {
-        Mode2D,
-        Entering3D,
-        Mode3D,
-        InDialogue,
-        ExitingTo2D,
-        ViewingColophon
-    }
-
     public enum InkTransitionStyle
     {
         PortalMatchCut,  // 方案3（默认）：零黑屏破画直溶 + 径向俯冲 + 构图对齐
@@ -22,13 +12,13 @@ namespace QingmingTransitionDemo
     }
 
     /// <summary>
-    /// Upgraded bidirectional "One-Shot Into the Painting" single-scene state machine
-    /// integrating Packages A + B + C:
-    /// - Persistent QingmingDemoConfig + direct AudioClip/Sprite/Slice/Silk slots
-    /// - Seamless overlapping dive-zoom + wet-ink eruption + 3D shader pre-warm + clamped dt
-    /// - True Multiply silk overlay + ultra-fine depth-Laplacian ink outline quad
-    /// - Opening right-to-left unroll, M1 NPC mediation (JSON mock), Tab reference window,
-    ///   Alt cursor hold, Act 6 vertical right-to-left colophon, and 2-min booth idle auto-reset.
+    /// v1.1 bidirectional "One-Shot Into the Painting" single-scene controller:
+    /// - Explicit 7-state <see cref="ExperienceStateMachine"/> with strict 2D isolation & UI raycast lock
+    /// - Modular <see cref="CrisisCaseConfig"/> ScriptableObjects with one-click isEnabled toggling
+    /// - Dual exhibition modes (<see cref="ExhibitionMode.SingleCaseQuickPlay"/> / <see cref="ExhibitionMode.FullScrollMode"/>)
+    /// - Staff-visible 【重置演示】 button + F12 full <see cref="ResetAllState"/>
+    /// - Smart 120s idle timer (strictly paused in <see cref="ExperienceState.Dialogue"/>)
+    /// - Preserves AAA Scheme 3 zero-black-screen PortalMatchCut + SilkCloudMist + ClassicDarkSumi
     /// </summary>
     public class ScrollTransitionController : MonoBehaviour
     {
@@ -69,9 +59,13 @@ namespace QingmingTransitionDemo
         [SerializeField] private Color inkOutlineColor = new Color(0.23f, 0.19f, 0.15f, 1f);
 
         [Header("3. 场景与 UI 核心引用")]
+        [SerializeField] private ExperienceStateMachine stateMachine;
         [SerializeField] private ScrollMapViewer scrollMapViewer;
         [SerializeField] private List<ScrollHotspotItem> hotspots = new List<ScrollHotspotItem>();
         [SerializeField] private DialogueAndReferenceUIController dialogueAndRefUI;
+        [SerializeField] private ColophonController colophonController;
+        [SerializeField] private QingmingWorldAnimator worldAnimator;
+        [SerializeField] private Transform world3DRoot;
         [SerializeField] private Canvas scrollCanvas;
         [SerializeField] private CanvasGroup scrollChromeCanvasGroup;
         [SerializeField] private Canvas hud3DCanvas;
@@ -89,7 +83,7 @@ namespace QingmingTransitionDemo
         [SerializeField] private AudioCrossfadeController audioController;
         [SerializeField] private ChineseSafeFontApplier fontApplier;
 
-        [Header("4. 2D 悬浮信息卡与卷尾入口")]
+        [Header("4. 2D 悬浮信息卡、卷尾入口与工作人员复位")]
         [SerializeField] private GameObject infoCardRoot;
         [SerializeField] private UnityEngine.UI.Text cardTitleText;
         [SerializeField] private UnityEngine.UI.Text cardSubtitleText;
@@ -97,7 +91,10 @@ namespace QingmingTransitionDemo
         [SerializeField] private UnityEngine.UI.Button enterButton;
         [SerializeField] private UnityEngine.UI.Button closeCardButton;
         [SerializeField] private UnityEngine.UI.Button openColophonButton;
+        [SerializeField] private UnityEngine.UI.Text openColophonButtonLabel;
+        [SerializeField] private UnityEngine.UI.Image openColophonButtonBg;
         [SerializeField] private UnityEngine.UI.Text scrollStatusText;
+        [SerializeField] private UnityEngine.UI.Button staffResetButton;
 
         [Header("5. 3D HUD 控件")]
         [SerializeField] private CanvasGroup arrivalCaptionGroup;
@@ -106,13 +103,13 @@ namespace QingmingTransitionDemo
         [SerializeField] private UnityEngine.UI.Button exitTo2DButton;
         [SerializeField] private UnityEngine.UI.Text hudHintText;
 
-        [Header("6. 展台流转与开场/卷尾设置")]
+        [Header("6. 展台双模式、开场/卷尾与智能待机")]
+        [SerializeField] private ExhibitionMode exhibitionMode = ExhibitionMode.SingleCaseQuickPlay;
         [SerializeField] private bool playOpeningUnroll = true;
         [SerializeField] private float openingUnrollDuration = 1.8f;
         [SerializeField] private float openingStartU = 0.85f;
         [SerializeField] private float openingEndU = 0.56f;
         [SerializeField] private float colophonTargetU = 0.12f;
-        [SerializeField] private bool singleCaseQuickMode;
         [SerializeField] private bool enableIdleAutoReset = true;
         [SerializeField] private float idleResetSeconds = 120f;
         [SerializeField] private float npcInteractDistance = 4.8f;
@@ -154,11 +151,12 @@ namespace QingmingTransitionDemo
         private Material runtimeInkMat;
         private Material runtimeSilkMat;
         private Material runtimeOutlineMat;
-        private TransitionDemoState currentState = TransitionDemoState.Mode2D;
         private ScrollHotspotItem selectedHotspot;
         private ScrollHotspotItem activeHotspot;
         private ScrollHotspotItem nearestNpcHotspot;
-        private bool pendingResolveCurrentHotspot;
+        private CaseSessionRecord pendingSessionRecord;
+        private IAIDialogueService aiService;
+        private bool colophonHighlighted;
         private bool prewarmDone;
         private float idleTimer;
         private Coroutine transitionRoutine;
@@ -166,11 +164,32 @@ namespace QingmingTransitionDemo
         private Coroutine unrollRoutine;
         private Coroutine focusRoutine;
 
-        public TransitionDemoState CurrentState => currentState;
+        private static readonly Color ColophonIdleColor = new Color(0.55f, 0.23f, 0.17f, 0.90f);
+        private static readonly Color ColophonHighlightColor = new Color(0.76f, 0.22f, 0.15f, 1.0f);
+
+        public ExperienceState CurrentState => stateMachine != null ? stateMachine.CurrentState : ExperienceState.IdleScroll;
         public InkTransitionStyle TransitionStyle => transitionStyle;
         public List<ScrollHotspotItem> Hotspots => hotspots;
         public QingmingDemoConfig DemoConfig => demoConfig;
-        public bool SingleCaseQuickMode => singleCaseQuickMode;
+        public ExhibitionMode CurrentExhibitionMode => exhibitionMode;
+        public float IdleTimerSeconds => idleTimer;
+
+        public void SetExhibitionMode(ExhibitionMode mode)
+        {
+            exhibitionMode = mode;
+            RefreshScrollStatusText();
+            RefreshColophonButtonState();
+        }
+
+        /// <summary>
+        /// Single replacement point for Teammate C to inject a real STT / LLM / TTS backend.
+        /// </summary>
+        public void SetAIService(IAIDialogueService service)
+        {
+            aiService = service ?? new MockAIDialogueService();
+            if (dialogueAndRefUI != null) dialogueAndRefUI.SetAIService(aiService);
+            if (colophonController != null) colophonController.SetAIService(aiService);
+        }
 
         public void SetTransitionStyle(InkTransitionStyle style)
         {
@@ -181,6 +200,10 @@ namespace QingmingTransitionDemo
         private void Awake()
         {
             ApplyConfigFallbacks();
+            aiService = new MockAIDialogueService();
+            if (dialogueAndRefUI != null) dialogueAndRefUI.SetAIService(aiService);
+            if (colophonController != null) colophonController.SetAIService(aiService);
+
             SetupInkMaterial();
             SetupSilkMultiplyMaterial();
             SetupInkOutlineMaterial();
@@ -191,6 +214,7 @@ namespace QingmingTransitionDemo
                 scrollMapViewer.SetHotspotsForScaleSync(hotspots);
             }
             ApplyAudioOverrides();
+            ApplyCaseConfigsAndFilter();
 
             if (fontApplier != null && customChineseFont != null)
             {
@@ -198,7 +222,7 @@ namespace QingmingTransitionDemo
             }
 
             WireListeners();
-            ApplyInitialMode2DState(runOpeningUnroll: false);
+            ApplyInitialIdleScrollState(runOpeningUnroll: false);
         }
 
         private void Start()
@@ -226,20 +250,26 @@ namespace QingmingTransitionDemo
 
         private void Update()
         {
-            // Exhibition booth 2-minute idle auto-reset
+            // Smart 120s booth idle auto-reset (strictly PAUSED during Dialogue state!)
             if (enableIdleAutoReset)
             {
-                if (QingmingInputBridge.HasAnyUserActivityThisFrame())
+                if (CurrentState == ExperienceState.Dialogue)
                 {
                     idleTimer = 0f;
                 }
-                else if (currentState != TransitionDemoState.Mode2D || selectedHotspot != null)
+                else if (QingmingInputBridge.HasAnyUserActivityThisFrame())
+                {
+                    idleTimer = 0f;
+                }
+                else if (CurrentState == ExperienceState.Explore3D
+                    || CurrentState == ExperienceState.Colophon
+                    || (CurrentState == ExperienceState.IdleScroll && (selectedHotspot != null || CountCompletedEnabledHotspots() > 0)))
                 {
                     idleTimer += Time.unscaledDeltaTime;
                     if (idleTimer >= idleResetSeconds)
                     {
                         idleTimer = 0f;
-                        ResetDemo();
+                        ResetAllState();
                         return;
                     }
                 }
@@ -247,15 +277,25 @@ namespace QingmingTransitionDemo
 
             if (QingmingInputBridge.WasResetPressed())
             {
-                ResetDemo();
+                ResetAllState();
                 return;
             }
 
-            if (currentState == TransitionDemoState.Mode3D)
+            if (CurrentState == ExperienceState.IdleScroll && colophonHighlighted && openColophonButton != null)
+            {
+                float pulse = 1.0f + 0.045f * Mathf.Sin(Time.unscaledTime * 3.8f);
+                openColophonButton.transform.localScale = Vector3.one * pulse;
+            }
+            else if (openColophonButton != null)
+            {
+                openColophonButton.transform.localScale = Vector3.one;
+            }
+
+            if (CurrentState == ExperienceState.Explore3D)
             {
                 Update3DInteraction();
             }
-            else if (currentState == TransitionDemoState.InDialogue)
+            else if (CurrentState == ExperienceState.Dialogue)
             {
                 if (QingmingInputBridge.WasReferenceTogglePressed() && dialogueAndRefUI != null)
                 {
@@ -329,7 +369,7 @@ namespace QingmingTransitionDemo
             for (int i = 0; i < hotspots.Count; i++)
             {
                 ScrollHotspotItem hs = hotspots[i];
-                if (hs == null || hs.NpcTarget == null)
+                if (hs == null || !hs.IsCaseEnabled || hs.NpcTarget == null)
                 {
                     continue;
                 }
@@ -343,12 +383,25 @@ namespace QingmingTransitionDemo
             return best;
         }
 
+        private void ApplyCaseConfigsAndFilter()
+        {
+            for (int i = 0; i < hotspots.Count; i++)
+            {
+                if (hotspots[i] != null)
+                {
+                    hotspots[i].ApplyCaseConfig(world3DRoot);
+                }
+            }
+        }
+
         private void ApplyConfigFallbacks()
         {
             if (demoConfig == null)
             {
                 return;
             }
+
+            exhibitionMode = demoConfig.exhibitionMode;
 
             if (scrollMapSprite == null && demoConfig.scrollFullSprite != null)
                 scrollMapSprite = demoConfig.scrollFullSprite;
@@ -543,6 +596,7 @@ namespace QingmingTransitionDemo
             if (enterButton != null) enterButton.onClick.AddListener(HandleEnterButtonClicked);
             if (closeCardButton != null) closeCardButton.onClick.AddListener(CloseInfoCard);
             if (openColophonButton != null) openColophonButton.onClick.AddListener(OpenColophonView);
+            if (staffResetButton != null) staffResetButton.onClick.AddListener(ResetAllState);
             if (resolveAndExitButton != null) resolveAndExitButton.onClick.AddListener(TriggerResolveAndExit);
             if (exitTo2DButton != null) exitTo2DButton.onClick.AddListener(TriggerExitTo2D);
 
@@ -550,9 +604,13 @@ namespace QingmingTransitionDemo
             {
                 dialogueAndRefUI.OnMediationFinished += HandleMediationFinished;
                 dialogueAndRefUI.OnDialogueClosedByPlayer += HandleDialogueClosedByPlayer;
-                dialogueAndRefUI.OnColophonContinueRequested += HandleColophonContinue;
-                dialogueAndRefUI.OnColophonReplayRequested += ResetDemo;
-                dialogueAndRefUI.OnSealStamped += HandleSealSound;
+            }
+
+            if (colophonController != null)
+            {
+                colophonController.OnContinueRequested += HandleColophonContinue;
+                colophonController.OnReplayRequested += ResetAllState;
+                colophonController.OnSealStamped += HandleSealSound;
             }
         }
 
@@ -567,6 +625,7 @@ namespace QingmingTransitionDemo
             if (enterButton != null) enterButton.onClick.RemoveListener(HandleEnterButtonClicked);
             if (closeCardButton != null) closeCardButton.onClick.RemoveListener(CloseInfoCard);
             if (openColophonButton != null) openColophonButton.onClick.RemoveListener(OpenColophonView);
+            if (staffResetButton != null) staffResetButton.onClick.RemoveListener(ResetAllState);
             if (resolveAndExitButton != null) resolveAndExitButton.onClick.RemoveListener(TriggerResolveAndExit);
             if (exitTo2DButton != null) exitTo2DButton.onClick.RemoveListener(TriggerExitTo2D);
 
@@ -574,9 +633,13 @@ namespace QingmingTransitionDemo
             {
                 dialogueAndRefUI.OnMediationFinished -= HandleMediationFinished;
                 dialogueAndRefUI.OnDialogueClosedByPlayer -= HandleDialogueClosedByPlayer;
-                dialogueAndRefUI.OnColophonContinueRequested -= HandleColophonContinue;
-                dialogueAndRefUI.OnColophonReplayRequested -= ResetDemo;
-                dialogueAndRefUI.OnSealStamped -= HandleSealSound;
+            }
+
+            if (colophonController != null)
+            {
+                colophonController.OnContinueRequested -= HandleColophonContinue;
+                colophonController.OnReplayRequested -= ResetAllState;
+                colophonController.OnSealStamped -= HandleSealSound;
             }
         }
 
@@ -599,10 +662,9 @@ namespace QingmingTransitionDemo
             camera3D.depth = prevDepth;
         }
 
-        private void ApplyInitialMode2DState(bool runOpeningUnroll)
+        private void ApplyInitialIdleScrollState(bool runOpeningUnroll)
         {
-            currentState = TransitionDemoState.Mode2D;
-            pendingResolveCurrentHotspot = false;
+            pendingSessionRecord = null;
             idleTimer = 0f;
 
             SetInkProgress(0f);
@@ -611,12 +673,17 @@ namespace QingmingTransitionDemo
             if (scrollCanvas != null) scrollCanvas.gameObject.SetActive(true);
             if (hud3DCanvas != null) hud3DCanvas.gameObject.SetActive(false);
             if (infoCardRoot != null) infoCardRoot.SetActive(false);
-            if (dialogueAndRefUI != null) dialogueAndRefUI.HideAllPanelsImmediate();
+            if (dialogueAndRefUI != null) dialogueAndRefUI.ResetAndHideAll();
+            if (colophonController != null) colophonController.HideAndReset();
             SetCaptionAlpha(0f);
 
             SwitchCameraRig(use3D: false);
 
-            if (playerController != null)
+            if (stateMachine != null)
+            {
+                stateMachine.Initialize(ExperienceState.IdleScroll);
+            }
+            else if (playerController != null)
             {
                 playerController.SetControlEnabled(false);
                 playerController.SetCursorLocked(false);
@@ -643,6 +710,7 @@ namespace QingmingTransitionDemo
             }
 
             RefreshScrollStatusText();
+            RefreshColophonButtonState();
 
             if (runOpeningUnroll && playOpeningUnroll)
             {
@@ -667,7 +735,7 @@ namespace QingmingTransitionDemo
             float elapsed = 0f;
             while (elapsed < openingUnrollDuration)
             {
-                if (currentState != TransitionDemoState.Mode2D)
+                if (CurrentState != ExperienceState.IdleScroll)
                 {
                     unrollRoutine = null;
                     yield break;
@@ -684,12 +752,16 @@ namespace QingmingTransitionDemo
 
         public void SelectHotspot(ScrollHotspotItem hotspot)
         {
-            if (currentState != TransitionDemoState.Mode2D || hotspot == null) return;
+            if (CurrentState != ExperienceState.IdleScroll || hotspot == null || !hotspot.IsCaseEnabled) return;
             if (unrollRoutine != null) { StopCoroutine(unrollRoutine); unrollRoutine = null; }
 
             selectedHotspot = hotspot;
             if (infoCardRoot != null) infoCardRoot.SetActive(true);
-            if (cardTitleText != null) cardTitleText.text = hotspot.IsResolved ? $"{hotspot.Title}（已安）" : hotspot.Title;
+            if (cardTitleText != null)
+            {
+                string statusSuffix = hotspot.IsResolved ? "（已安）" : (hotspot.IsCompleted ? "（暂未平息）" : string.Empty);
+                cardTitleText.text = $"{hotspot.Title}{statusSuffix}";
+            }
             if (cardSubtitleText != null) cardSubtitleText.text = $"{hotspot.Subtitle}  ·  {hotspot.NpcDisplayName}";
             if (cardDescText != null) cardDescText.text = hotspot.IsResolved ? hotspot.PeacefulDescription : hotspot.CrisisDescription;
         }
@@ -704,7 +776,7 @@ namespace QingmingTransitionDemo
         private void HandleEnterButtonClicked()
         {
             QingmingInputBridge.ClearSelectedUI();
-            if (selectedHotspot != null && currentState == TransitionDemoState.Mode2D)
+            if (selectedHotspot != null && CurrentState == ExperienceState.IdleScroll)
             {
                 StartEnterTransition(selectedHotspot);
             }
@@ -718,13 +790,18 @@ namespace QingmingTransitionDemo
                 return;
             }
             if (index < 0 || index >= hotspots.Count || hotspots[index] == null) return;
+            if (!hotspots[index].IsCaseEnabled)
+            {
+                Debug.LogWarning($"[QingmingDemo] 案件「{hotspots[index].Title}」已在 CrisisCaseConfig 中取消勾选启用（isEnabled = false），已跳过。");
+                return;
+            }
 
-            if (currentState == TransitionDemoState.Mode2D)
+            if (CurrentState == ExperienceState.IdleScroll)
             {
                 SelectHotspot(hotspots[index]);
                 StartEnterTransition(hotspots[index]);
             }
-            else if (currentState == TransitionDemoState.Mode3D && playerController != null)
+            else if (CurrentState == ExperienceState.Explore3D && playerController != null)
             {
                 activeHotspot = hotspots[index];
                 playerController.TeleportAndAim(activeHotspot.SpawnPoint, activeHotspot.LookAtTarget);
@@ -734,30 +811,47 @@ namespace QingmingTransitionDemo
 
         public void OpenActiveNpcMediation()
         {
-            if (!Application.isPlaying || currentState != TransitionDemoState.Mode3D) return;
-            ScrollHotspotItem target = activeHotspot != null ? activeHotspot : (hotspots.Count > 0 ? hotspots[0] : null);
+            if (!Application.isPlaying || CurrentState != ExperienceState.Explore3D) return;
+            ScrollHotspotItem target = activeHotspot != null && activeHotspot.IsCaseEnabled
+                ? activeHotspot
+                : FindFirstEnabledHotspot();
             if (target != null)
             {
                 OpenMediationForHotspot(target);
             }
         }
 
+        private ScrollHotspotItem FindFirstEnabledHotspot()
+        {
+            for (int i = 0; i < hotspots.Count; i++)
+            {
+                if (hotspots[i] != null && hotspots[i].IsCaseEnabled)
+                {
+                    return hotspots[i];
+                }
+            }
+            return null;
+        }
+
         private void OpenMediationForHotspot(ScrollHotspotItem hotspot)
         {
-            if (hotspot == null || dialogueAndRefUI == null || currentState != TransitionDemoState.Mode3D) return;
+            if (hotspot == null || !hotspot.IsCaseEnabled || dialogueAndRefUI == null || CurrentState != ExperienceState.Explore3D) return;
 
             activeHotspot = hotspot;
-            currentState = TransitionDemoState.InDialogue;
-
-            if (playerController != null)
+            if (stateMachine != null)
+            {
+                stateMachine.TransitionTo(ExperienceState.Dialogue);
+            }
+            else if (playerController != null)
             {
                 playerController.SetControlEnabled(false);
                 playerController.SetCursorLocked(false);
-                if (hotspot.NpcTarget != null)
-                {
-                    if (focusRoutine != null) StopCoroutine(focusRoutine);
-                    focusRoutine = StartCoroutine(playerController.SmoothFocusWorldPoint(hotspot.NpcTarget.position + Vector3.up * 1.35f, 0.40f));
-                }
+            }
+
+            if (playerController != null && hotspot.NpcTarget != null)
+            {
+                if (focusRoutine != null) StopCoroutine(focusRoutine);
+                focusRoutine = StartCoroutine(playerController.SmoothFocusWorldPoint(hotspot.NpcTarget.position + Vector3.up * 1.35f, 0.40f));
             }
 
             dialogueAndRefUI.OpenDialogue(hotspot);
@@ -765,9 +859,12 @@ namespace QingmingTransitionDemo
 
         private void HandleDialogueClosedByPlayer()
         {
-            if (currentState != TransitionDemoState.InDialogue) return;
-            currentState = TransitionDemoState.Mode3D;
-            if (playerController != null)
+            if (CurrentState != ExperienceState.Dialogue) return;
+            if (stateMachine != null)
+            {
+                stateMachine.TransitionTo(ExperienceState.Explore3D);
+            }
+            else if (playerController != null)
             {
                 playerController.SetControlEnabled(true);
                 playerController.SetCursorLocked(true);
@@ -775,25 +872,24 @@ namespace QingmingTransitionDemo
             RefreshHudHint();
         }
 
-        private void HandleMediationFinished(bool resolved, int finalEmotion, int roundsUsed)
+        private void HandleMediationFinished(CaseSessionRecord sessionRecord)
         {
-            if (activeHotspot != null)
+            pendingSessionRecord = sessionRecord;
+            if (activeHotspot != null && sessionRecord != null)
             {
-                activeHotspot.RecordMediationStats(finalEmotion, roundsUsed);
+                activeHotspot.RecordSession(sessionRecord);
             }
-            pendingResolveCurrentHotspot = resolved;
-            currentState = TransitionDemoState.Mode3D;
             StartExitTransition();
         }
 
         public void StartEnterTransition(ScrollHotspotItem hotspot)
         {
-            if (hotspot == null || currentState != TransitionDemoState.Mode2D) return;
+            if (hotspot == null || !hotspot.IsCaseEnabled || CurrentState != ExperienceState.IdleScroll) return;
             if (unrollRoutine != null) { StopCoroutine(unrollRoutine); unrollRoutine = null; }
             if (transitionRoutine != null) StopCoroutine(transitionRoutine);
 
             activeHotspot = hotspot;
-            pendingResolveCurrentHotspot = false;
+            pendingSessionRecord = null;
             transitionRoutine = StartCoroutine(transitionStyle == InkTransitionStyle.PortalMatchCut
                 ? Enter3DPortalRoutine(hotspot)
                 : Enter3DRoutine(hotspot));
@@ -802,34 +898,78 @@ namespace QingmingTransitionDemo
         public void TriggerResolveAndExit()
         {
             QingmingInputBridge.ClearSelectedUI();
-            if (currentState != TransitionDemoState.Mode3D && currentState != TransitionDemoState.InDialogue) return;
+            if (CurrentState != ExperienceState.Explore3D && CurrentState != ExperienceState.Dialogue) return;
             if (dialogueAndRefUI != null) dialogueAndRefUI.HideAllPanelsImmediate();
-            if (activeHotspot != null) activeHotspot.RecordMediationStats(82, 2);
-            pendingResolveCurrentHotspot = true;
+
+            ScrollHotspotItem target = activeHotspot;
+            if (target != null)
+            {
+                var quickResp = new DialogueTurnResponse
+                {
+                    npc_reply = "一语点醒，我等依计行事！",
+                    emotion_state = "resolved_peaceful",
+                    emotion_delta = 30,
+                    score_etiquette = 3,
+                    score_empathy = 2,
+                    score_actionability = 3,
+                    resolution_delta = 100,
+                    animation_trigger = "relieved_bow",
+                    is_resolved = true
+                };
+                var quickRecord = new CaseSessionRecord
+                {
+                    caseId = target.CaseConfig != null ? target.CaseConfig.caseId : target.HotspotId,
+                    caseTitle = target.Title,
+                    isCompleted = true,
+                    isResolved = true,
+                    endReason = "已平息",
+                    finalEmotion = 82,
+                    finalResolution = 100,
+                    roundsUsed = 2,
+                    turns = new List<DialogueTurnRecord>
+                    {
+                        new DialogueTurnRecord
+                        {
+                            roundIndex = 1,
+                            playerText = "诸位莫慌，请依礼法齐心协力稳住局面！",
+                            response = quickResp,
+                            isDuplicate = false,
+                            usedFallback = false
+                        }
+                    }
+                };
+                target.RecordSession(quickRecord);
+                pendingSessionRecord = quickRecord;
+            }
             StartExitTransition();
         }
 
         public void TriggerExitTo2D()
         {
             QingmingInputBridge.ClearSelectedUI();
-            if (currentState != TransitionDemoState.Mode3D && currentState != TransitionDemoState.InDialogue) return;
+            if (CurrentState != ExperienceState.Explore3D && CurrentState != ExperienceState.Dialogue) return;
             if (dialogueAndRefUI != null) dialogueAndRefUI.HideAllPanelsImmediate();
+            pendingSessionRecord = null;
             StartExitTransition();
         }
 
         public void OpenColophonView()
         {
             QingmingInputBridge.ClearSelectedUI();
-            if (currentState != TransitionDemoState.Mode2D || dialogueAndRefUI == null) return;
+            if (CurrentState != ExperienceState.IdleScroll || colophonController == null) return;
             if (transitionRoutine != null) StopCoroutine(transitionRoutine);
             transitionRoutine = StartCoroutine(PanToColophonRoutine());
         }
 
         private void HandleColophonContinue()
         {
-            currentState = TransitionDemoState.Mode2D;
+            if (stateMachine != null)
+            {
+                stateMachine.TransitionTo(ExperienceState.IdleScroll);
+            }
             if (scrollMapViewer != null) scrollMapViewer.SetInteractionEnabled(true);
             RefreshScrollStatusText();
+            RefreshColophonButtonState();
         }
 
         private void HandleSealSound()
@@ -847,7 +987,22 @@ namespace QingmingTransitionDemo
 
         public void ResetDemo()
         {
+            ResetAllState();
+        }
+
+        /// <summary>
+        /// Complete v1.1 reset: clears all case records, dialogue history, scores, calm layer alphas,
+        /// vermilion seals, NPC poses, world animator transforms, all AudioSource playback,
+        /// cursor lock, scroll zoom/pan, and returns state machine to IdleScroll.
+        /// </summary>
+        public void ResetAllState()
+        {
             QingmingInputBridge.ClearSelectedUI();
+            if (stateMachine != null)
+            {
+                stateMachine.TransitionTo(ExperienceState.Reset);
+            }
+
             if (transitionRoutine != null) { StopCoroutine(transitionRoutine); transitionRoutine = null; }
             if (captionRoutine != null) { StopCoroutine(captionRoutine); captionRoutine = null; }
             if (unrollRoutine != null) { StopCoroutine(unrollRoutine); unrollRoutine = null; }
@@ -856,14 +1011,25 @@ namespace QingmingTransitionDemo
             selectedHotspot = null;
             activeHotspot = null;
             nearestNpcHotspot = null;
-            pendingResolveCurrentHotspot = false;
+            pendingSessionRecord = null;
+            colophonHighlighted = false;
+            idleTimer = 0f;
+
+            if (dialogueAndRefUI != null) dialogueAndRefUI.ResetAndHideAll();
+            if (colophonController != null) colophonController.HideAndReset();
+            if (worldAnimator != null) worldAnimator.ResetPoseImmediate();
+            if (audioController != null) audioController.StopAllAudio();
 
             for (int i = 0; i < hotspots.Count; i++)
             {
-                if (hotspots[i] != null) hotspots[i].ResetState();
+                if (hotspots[i] != null)
+                {
+                    hotspots[i].ResetState();
+                }
             }
+            ApplyCaseConfigsAndFilter();
 
-            ApplyInitialMode2DState(runOpeningUnroll: true);
+            ApplyInitialIdleScrollState(runOpeningUnroll: true);
         }
 
         private void SetScrollChromeAndMarkersAlpha(float alpha)
@@ -885,7 +1051,7 @@ namespace QingmingTransitionDemo
         /// </summary>
         private IEnumerator Enter3DPortalRoutine(ScrollHotspotItem hotspot)
         {
-            currentState = TransitionDemoState.Entering3D;
+            if (stateMachine != null) stateMachine.TransitionTo(ExperienceState.TransitionTo3D);
             SetInkProgress(0f);
             SetInkRaycastBlock(true);
             CloseInfoCard();
@@ -1010,8 +1176,14 @@ namespace QingmingTransitionDemo
             if (pushCoroutine != null) yield return pushCoroutine;
 
             SetInkRaycastBlock(false);
-            if (playerController != null) playerController.SetControlEnabled(true);
-            currentState = TransitionDemoState.Mode3D;
+            if (stateMachine != null)
+            {
+                stateMachine.TransitionTo(ExperienceState.Explore3D);
+            }
+            else if (playerController != null)
+            {
+                playerController.SetControlEnabled(true);
+            }
             transitionRoutine = null;
         }
 
@@ -1020,7 +1192,7 @@ namespace QingmingTransitionDemo
         /// </summary>
         private IEnumerator ExitTo2DPortalRoutine()
         {
-            currentState = TransitionDemoState.ExitingTo2D;
+            if (stateMachine != null) stateMachine.TransitionTo(ExperienceState.TransitionTo2DAndSwap);
             SetInkProgress(0f);
             SetInkRaycastBlock(true);
 
@@ -1134,35 +1306,37 @@ namespace QingmingTransitionDemo
             }
             SetScrollChromeAndMarkersAlpha(1f);
 
-            bool justResolved = pendingResolveCurrentHotspot && activeHotspot != null;
+            yield return CompleteReturnTo2DAndMaybeSwap();
+            transitionRoutine = null;
+        }
+
+        private IEnumerator CompleteReturnTo2DAndMaybeSwap()
+        {
+            if (stateMachine != null)
+            {
+                stateMachine.TransitionTo(ExperienceState.IdleScroll);
+            }
+
+            bool justResolved = pendingSessionRecord != null && pendingSessionRecord.isResolved && activeHotspot != null;
+            pendingSessionRecord = null;
+
             if (justResolved)
             {
-                pendingResolveCurrentHotspot = false;
                 yield return activeHotspot.PlayPeacefulReveal(peacefulRippleDuration, HandleSealSound);
             }
 
             RefreshScrollStatusText();
-
-            int resolvedCount = CountResolvedHotspots();
-            bool shouldOpenColophon = justResolved && ((singleCaseQuickMode && resolvedCount >= 1) || (resolvedCount >= hotspots.Count && hotspots.Count > 0));
-            if (shouldOpenColophon && dialogueAndRefUI != null)
-            {
-                yield return new WaitForSecondsRealtime(0.45f);
-                yield return PanToColophonRoutine();
-                yield break;
-            }
+            RefreshColophonButtonState();
 
             if (scrollMapViewer != null) scrollMapViewer.SetInteractionEnabled(true);
             SetInkRaycastBlock(false);
-            currentState = TransitionDemoState.Mode2D;
-            transitionRoutine = null;
         }
 
         private IEnumerator Enter3DRoutine(ScrollHotspotItem hotspot)
         {
             ApplyOverlayMaskPaletteForStyle();
             float holdDur = transitionStyle == InkTransitionStyle.SilkCloudMist ? 0.04f : enterInkHoldDuration;
-            currentState = TransitionDemoState.Entering3D;
+            if (stateMachine != null) stateMachine.TransitionTo(ExperienceState.TransitionTo3D);
             SetInkRaycastBlock(true);
             CloseInfoCard();
 
@@ -1273,9 +1447,14 @@ namespace QingmingTransitionDemo
             if (pushCoroutine != null) yield return pushCoroutine;
 
             SetInkRaycastBlock(false);
-            if (playerController != null) playerController.SetControlEnabled(true);
-
-            currentState = TransitionDemoState.Mode3D;
+            if (stateMachine != null)
+            {
+                stateMachine.TransitionTo(ExperienceState.Explore3D);
+            }
+            else if (playerController != null)
+            {
+                playerController.SetControlEnabled(true);
+            }
             transitionRoutine = null;
         }
 
@@ -1283,7 +1462,7 @@ namespace QingmingTransitionDemo
         {
             ApplyOverlayMaskPaletteForStyle();
             float holdDur = transitionStyle == InkTransitionStyle.SilkCloudMist ? 0.04f : exitInkHoldDuration;
-            currentState = TransitionDemoState.ExitingTo2D;
+            if (stateMachine != null) stateMachine.TransitionTo(ExperienceState.TransitionTo2DAndSwap);
             SetInkRaycastBlock(true);
 
             if (captionRoutine != null) { StopCoroutine(captionRoutine); captionRoutine = null; }
@@ -1356,34 +1535,13 @@ namespace QingmingTransitionDemo
             }
             SetInkProgress(0f);
 
-            bool justResolved = pendingResolveCurrentHotspot && activeHotspot != null;
-            if (justResolved)
-            {
-                pendingResolveCurrentHotspot = false;
-                yield return activeHotspot.PlayPeacefulReveal(peacefulRippleDuration, HandleSealSound);
-            }
-
-            RefreshScrollStatusText();
-
-            int resolvedCount = CountResolvedHotspots();
-            bool shouldOpenColophon = justResolved && ((singleCaseQuickMode && resolvedCount >= 1) || (resolvedCount >= hotspots.Count && hotspots.Count > 0));
-
-            if (shouldOpenColophon && dialogueAndRefUI != null)
-            {
-                yield return new WaitForSecondsRealtime(0.45f);
-                yield return PanToColophonRoutine();
-                yield break;
-            }
-
-            if (scrollMapViewer != null) scrollMapViewer.SetInteractionEnabled(true);
-            SetInkRaycastBlock(false);
-            currentState = TransitionDemoState.Mode2D;
+            yield return CompleteReturnTo2DAndMaybeSwap();
             transitionRoutine = null;
         }
 
         private IEnumerator PanToColophonRoutine()
         {
-            currentState = TransitionDemoState.ViewingColophon;
+            if (stateMachine != null) stateMachine.TransitionTo(ExperienceState.Colophon);
             CloseInfoCard();
             if (scrollMapViewer != null)
             {
@@ -1408,31 +1566,108 @@ namespace QingmingTransitionDemo
             }
 
             SetInkRaycastBlock(false);
-            if (dialogueAndRefUI != null)
+            if (colophonController != null)
             {
-                dialogueAndRefUI.ShowColophon(hotspots);
+                colophonController.ShowColophon(CollectExperiencedCaseRecords(), exhibitionMode);
             }
             transitionRoutine = null;
         }
 
-        private int CountResolvedHotspots()
+        private List<CaseSessionRecord> CollectExperiencedCaseRecords()
+        {
+            var records = new List<CaseSessionRecord>();
+            for (int i = 0; i < hotspots.Count; i++)
+            {
+                ScrollHotspotItem hs = hotspots[i];
+                if (hs != null && hs.IsCaseEnabled && hs.SessionRecord != null && hs.SessionRecord.isCompleted)
+                {
+                    records.Add(hs.SessionRecord);
+                }
+            }
+            return records;
+        }
+
+        private int CountEnabledHotspots()
         {
             int count = 0;
             for (int i = 0; i < hotspots.Count; i++)
             {
-                if (hotspots[i] != null && hotspots[i].IsResolved) count++;
+                if (hotspots[i] != null && hotspots[i].IsCaseEnabled) count++;
             }
             return count;
+        }
+
+        private int CountCompletedEnabledHotspots()
+        {
+            int count = 0;
+            for (int i = 0; i < hotspots.Count; i++)
+            {
+                if (hotspots[i] != null && hotspots[i].IsCaseEnabled && hotspots[i].IsCompleted) count++;
+            }
+            return count;
+        }
+
+        private int CountResolvedEnabledHotspots()
+        {
+            int count = 0;
+            for (int i = 0; i < hotspots.Count; i++)
+            {
+                if (hotspots[i] != null && hotspots[i].IsCaseEnabled && hotspots[i].IsResolved) count++;
+            }
+            return count;
+        }
+
+        private bool IsColophonUnlocked()
+        {
+            int enabled = CountEnabledHotspots();
+            int completed = CountCompletedEnabledHotspots();
+            if (enabled <= 0) return false;
+            return exhibitionMode == ExhibitionMode.SingleCaseQuickPlay
+                ? completed >= 1
+                : completed >= enabled;
+        }
+
+        private void RefreshColophonButtonState()
+        {
+            bool unlocked = IsColophonUnlocked();
+            colophonHighlighted = unlocked;
+
+            if (openColophonButton != null)
+            {
+                openColophonButton.interactable = true;
+            }
+            if (openColophonButtonBg != null)
+            {
+                openColophonButtonBg.color = unlocked ? ColophonHighlightColor : ColophonIdleColor;
+            }
+            if (openColophonButtonLabel != null)
+            {
+                openColophonButtonLabel.text = unlocked ? "前往卷尾题跋" : "展阅卷尾题跋";
+            }
         }
 
         private void RefreshScrollStatusText()
         {
             if (scrollStatusText == null) return;
-            int resolved = CountResolvedHotspots();
-            int total = hotspots.Count;
-            scrollStatusText.text = resolved >= total && total > 0
-                ? $"已平顺 {resolved}/{total} 处  ·  全卷安然"
-                : $"已平顺 {resolved}/{total} 处";
+            int resolved = CountResolvedEnabledHotspots();
+            int completed = CountCompletedEnabledHotspots();
+            int enabled = CountEnabledHotspots();
+            string modeLabel = exhibitionMode == ExhibitionMode.SingleCaseQuickPlay ? "单案快玩" : "全卷通关";
+
+            if (completed >= enabled && enabled > 0)
+            {
+                scrollStatusText.text = resolved >= enabled
+                    ? $"{modeLabel} · 已平顺 {resolved}/{enabled} 处 · 全卷安然"
+                    : $"{modeLabel} · 已完成 {completed}/{enabled} 处（可阅题跋）";
+            }
+            else if (IsColophonUnlocked())
+            {
+                scrollStatusText.text = $"{modeLabel} · 已完成 {completed}/{enabled} 处 · 可前往卷尾题跋";
+            }
+            else
+            {
+                scrollStatusText.text = $"{modeLabel} · 已平顺 {resolved}/{enabled} 处";
+            }
         }
 
         private void SwitchCameraRig(bool use3D)

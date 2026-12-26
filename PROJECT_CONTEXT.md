@@ -20,10 +20,16 @@
 
 ## 4. AI 对话与题跋计分契约
 - 单主语言语音输入 + 常驻文字输入框 + 2–3 个快捷策略气泡兜底。
-- 单轮 LLM JSON Schema 字段：`npc_reply`, `emotion_state`, `emotion_delta`, `score_etiquette`, `score_empathy`, `score_actionability`, `resolution_delta`, `animation_trigger`, `is_resolved`。
-- C# 防刷分与防卡死：情绪初始 40/100，化解初始 0/100（满 100 成功；情绪归零或满 6 轮进入“暂未平息”分支并平滑退卷）；相邻轮次文本重复/高度相似时，C# 强制将该轮 `resolution_delta` 置 0。
+- 单轮 LLM JSON Schema 字段：`npc_reply`, `emotion_state`, `emotion_delta`, `score_etiquette`, `score_empathy`, `score_actionability`, `resolution_delta`, `animation_trigger`, `is_resolved`。其中 `score_etiquette`、`score_empathy`、`score_actionability` 均为整数，取值范围统一约束为 `0–3`。
+- C# 防刷分与防卡死：情绪初始 40/100，化解初始 0/100（满 100 成功；情绪归零或满 6 轮进入“暂未平息”分支并平滑退卷）；相邻轮次文本重复/高度相似时，C# 强制将该轮 `resolution_delta` 置 0、标记 `isDuplicate = true` 且不计入有效评分轮次。
 - 分段超时快降（不做反复重试）：STT 3s（转文字/气泡）、LLM 5s（切本地 3 轮精编分支）、TTS 3s（降级纯字幕）。
-- 确定性题跋定级：C# 汇总三维度得分（沟通策略 0–10、宋代礼俗 0–10、化解效率 0–10，总分 30）：≥24 神品、16–23 妙品、10–15 逸品、未化解或 <10 待察。LLM 仅做 80–120 字半文半白润色并强制引用玩家 1–2 句原话；成功与失败分支均生成题跋，支持本地导出长图。
+- 确定性题跋计分（纯 C#，单案各维 `0–10` 分，总分 `0–30` 分）：
+  - **维度 1 · 宋代礼俗理解（0–10）**：取该案全部非重复有效轮次的 `score_etiquette`（单轮 `0–3`）均值，按 `RoundToInt(Clamp01(avg / 3f) * 10f)` 换算（有效轮次为 0 时记 0 分）。
+  - **维度 2 · 沟通策略（0–10）**：取该案全部非重复有效轮次的 `(score_empathy + score_actionability)`（单轮之和 `0–6`）均值，按 `RoundToInt(Clamp01(avg / 6f) * 10f)` 换算（有效轮次为 0 时记 0 分；按均值换算可避免拖长回合刷分）。
+  - **维度 3 · 危机化解效率（0–10）**：纯 C# 按实际结束轮数查表判定——化解成功时：`≤3 轮 = 10 分`、`4 轮 = 8 分`、`5 轮 = 6 分`、`6 轮 = 4 分`；未化解记 `0 分`。
+  - **多案汇总（`FullScrollMode`）**：三个维度分别取已体验各案的均值并四舍五入（总分仍保持 `0–30`），同时保留各案“已平息 / 暂未平息”状态。
+  - **确定性印章定级阈值**：总分 `≥ 24` 为“神品”、`16–23` 为“妙品”、`10–15` 为“逸品”、`< 10` 为“待察”；单案模式下若未化解则直接强制判为“待察”，多案模式下若零案化解也直接判为“待察”。
+  - **原话抓取与润色**：从本地对话记录中自动筛选非重复、长度适中且得分最高的 1–2 句真实原话传入题跋模块；LLM 仅做 80–120 字半文半白润色并强制引用玩家 1–2 句原话。成功与失败分支均生成题跋，支持本地导出纪念长图（PNG）。
 
 ## 5. 视觉与版权规范
 - 轻绢本 3D 规范：材质 `Metallic = 0`、`Smoothness` 0.08–0.15；叠加 URP Global Volume 暖绢调色 + 兼容 Render Graph 的极细深棕灰描边 + 5%–10% 透明古绢 UI 叠底。

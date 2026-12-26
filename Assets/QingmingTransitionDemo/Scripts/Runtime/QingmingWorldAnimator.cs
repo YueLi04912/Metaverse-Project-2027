@@ -29,6 +29,7 @@ namespace QingmingTransitionDemo
         private Vector3 boatBasePos;
         private Quaternion boatBaseRot;
         private Quaternion[] bannerBaseRots;
+        private Vector3[] rippleBasePositions;
 
         private void Awake()
         {
@@ -42,6 +43,43 @@ namespace QingmingTransitionDemo
             for (int i = 0; i < bannerTransforms.Count; i++)
             {
                 bannerBaseRots[i] = bannerTransforms[i] != null ? bannerTransforms[i].localRotation : Quaternion.identity;
+            }
+
+            rippleBasePositions = new Vector3[riverRipples.Count];
+            for (int i = 0; i < riverRipples.Count; i++)
+            {
+                rippleBasePositions[i] = riverRipples[i] != null ? riverRipples[i].localPosition : Vector3.zero;
+            }
+        }
+
+        public void ResetPoseImmediate()
+        {
+            if (boatTransform != null)
+            {
+                boatTransform.localPosition = boatBasePos;
+                boatTransform.localRotation = boatBaseRot;
+            }
+
+            if (bannerBaseRots != null)
+            {
+                for (int i = 0; i < bannerTransforms.Count && i < bannerBaseRots.Length; i++)
+                {
+                    if (bannerTransforms[i] != null)
+                    {
+                        bannerTransforms[i].localRotation = bannerBaseRots[i];
+                    }
+                }
+            }
+
+            if (rippleBasePositions != null)
+            {
+                for (int i = 0; i < riverRipples.Count && i < rippleBasePositions.Length; i++)
+                {
+                    if (riverRipples[i] != null)
+                    {
+                        riverRipples[i].localPosition = rippleBasePositions[i];
+                    }
+                }
             }
         }
 

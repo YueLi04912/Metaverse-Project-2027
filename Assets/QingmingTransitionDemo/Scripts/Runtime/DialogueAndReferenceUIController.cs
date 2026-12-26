@@ -1,15 +1,18 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace QingmingTransitionDemo
 {
     /// <summary>
     /// Coordinates the 3D proximity mediation prompt, Tab Original Painting Reference Window,
-    /// M1 High-Stakes Mock JSON Dialogue UI (with Emotion/Resolution bars, 3 strategy bubbles, text input,
-    /// and Hold-Space simulated voice input), and Act 6 Vertical Right-to-Left Colophon Evaluation & Export.
+    /// and face-to-face AI Mediation Dialogue UI driven by <see cref="IAIDialogueService"/>.
+    /// Enforces adjacent-turn duplicate detection (zero resolution & excluded from scoring),
+    /// 9-field JSON contract clamping, 5s LLM timeout fast-fallback without retries,
+    /// and round/emotion termination bounds. Colophon UI lives in <see cref="ColophonController"/>.
     /// </summary>
     public class DialogueAndReferenceUIController : MonoBehaviour
     {
@@ -26,7 +29,7 @@ namespace QingmingTransitionDemo
         [SerializeField] private UnityEngine.UI.Text referenceTipText;
         [SerializeField] private UnityEngine.UI.Button referenceToggleBtn;
 
-        [Header("3. 高压 AI 调解面板（JSON 驱动）")]
+        [Header("3. 高压 AI 调解面板（9 字段 JSON 驱动）")]
         [SerializeField] private GameObject dialoguePanelRoot;
         [SerializeField] private UnityEngine.UI.Text dialogueNpcNameText;
         [SerializeField] private UnityEngine.UI.Text dialogueEmotionStateText;
@@ -36,6 +39,7 @@ namespace QingmingTransitionDemo
         [SerializeField] private UnityEngine.UI.Image resolutionBarFill;
         [SerializeField] private UnityEngine.UI.Text resolutionValueText;
         [SerializeField] private UnityEngine.UI.Text dialogueReplyText;
+        [SerializeField] private UnityEngine.UI.Text duplicateNoticeText;
         [SerializeField] private UnityEngine.UI.Text dialogueJsonDebugText;
         [SerializeField] private UnityEngine.UI.Button[] strategyButtons;
         [SerializeField] private UnityEngine.UI.Text[] strategyButtonLabels;
@@ -45,54 +49,53 @@ namespace QingmingTransitionDemo
         [SerializeField] private UnityEngine.UI.Text voiceSimLabel;
         [SerializeField] private UnityEngine.UI.Button closeDialogueButton;
 
-        [Header("4. 第六幕：卷尾题跋与鉴藏印面板")]
-        [SerializeField] private GameObject colophonPanelRoot;
-        [SerializeField] private UnityEngine.UI.Text colophonVerticalText;
-        [SerializeField] private GameObject colophonSealRoot;
-        [SerializeField] private UnityEngine.UI.Text colophonSealCharText;
-        [SerializeField] private UnityEngine.UI.Text colophonSummaryText;
-        [SerializeField] private UnityEngine.UI.Text colophonToastText;
-        [SerializeField] private UnityEngine.UI.Button saveSouvenirButton;
-        [SerializeField] private UnityEngine.UI.Button continueScrollButton;
-        [SerializeField] private UnityEngine.UI.Button replayDemoButton;
-
-        [Header("5. 对话参数")]
+        [Header("4. 对话边界参数")]
         [SerializeField] private int initialEmotion = 40;
         [SerializeField] private int maxRounds = 6;
         [SerializeField] private float autoExitDelayOnFinish = 1.45f;
 
+        private IAIDialogueService aiService;
         private bool isDialogueOpen;
         private bool isReferenceOpen;
         private bool isVoiceHolding;
+        private bool isAwaitingResponse;
         private ScrollHotspotItem currentHotspot;
         private int currentEmotion = 40;
         private int currentResolution;
         private int currentRound;
+        private string lastPlayerUtterance;
         private StrategyOption[] currentOptions;
+        private readonly List<DialogueTurnRecord> turnHistory = new List<DialogueTurnRecord>();
+        private CancellationTokenSource activeRequestCts;
+        private Coroutine turnRoutine;
         private Coroutine gestureRoutine;
         private Coroutine finishDelayRoutine;
-        private Coroutine sealPopRoutine;
-        private Coroutine toastRoutine;
 
-        public event Action<bool, int, int> OnMediationFinished;
+        public event Action<CaseSessionRecord> OnMediationFinished;
         public event Action OnDialogueClosedByPlayer;
-        public event Action OnColophonContinueRequested;
-        public event Action OnColophonReplayRequested;
-        public event Action OnSealStamped;
 
         public bool IsDialogueOpen => isDialogueOpen;
         public bool IsReferenceOpen => isReferenceOpen;
-        public bool IsColophonOpen => colophonPanelRoot != null && colophonPanelRoot.activeSelf;
 
         private void Awake()
         {
+            if (aiService == null)
+            {
+                aiService = new MockAIDialogueService();
+            }
             WireButtons();
-            HideAllPanelsImmediate();
+            ResetAndHideAll();
         }
 
         private void OnDestroy()
         {
             UnwireButtons();
+            CancelPendingRequest();
+        }
+
+        public void SetAIService(IAIDialogueService service)
+        {
+            aiService = service ?? new MockAIDialogueService();
         }
 
         private void WireButtons()
@@ -113,10 +116,6 @@ namespace QingmingTransitionDemo
                     }
                 }
             }
-
-            if (saveSouvenirButton != null) saveSouvenirButton.onClick.AddListener(CaptureAndSaveSouvenir);
-            if (continueScrollButton != null) continueScrollButton.onClick.AddListener(HandleColophonContinue);
-            if (replayDemoButton != null) replayDemoButton.onClick.AddListener(HandleColophonReplay);
         }
 
         private void UnwireButtons()
@@ -125,15 +124,11 @@ namespace QingmingTransitionDemo
             if (submitInputButton != null) submitInputButton.onClick.RemoveListener(HandleSubmitText);
             if (closeDialogueButton != null) closeDialogueButton.onClick.RemoveListener(CloseDialogueWithoutResolving);
             if (voiceSimButton != null) voiceSimButton.onClick.RemoveListener(HandleSimulatedVoiceClick);
-
-            if (saveSouvenirButton != null) saveSouvenirButton.onClick.RemoveListener(CaptureAndSaveSouvenir);
-            if (continueScrollButton != null) continueScrollButton.onClick.RemoveListener(HandleColophonContinue);
-            if (replayDemoButton != null) replayDemoButton.onClick.RemoveListener(HandleColophonReplay);
         }
 
         private void Update()
         {
-            if (!isDialogueOpen)
+            if (!isDialogueOpen || isAwaitingResponse)
             {
                 return;
             }
@@ -155,7 +150,7 @@ namespace QingmingTransitionDemo
             else if (isVoiceHolding && QingmingInputBridge.WasVoiceSimulateReleased())
             {
                 isVoiceHolding = false;
-                if (voiceSimLabel != null) voiceSimLabel.text = "按住空格模拟语音";
+                if (voiceSimLabel != null) voiceSimLabel.text = "模拟语音输入 (按住空格)";
                 HandleSimulatedVoiceClick();
             }
         }
@@ -163,15 +158,31 @@ namespace QingmingTransitionDemo
         public void HideAllPanelsImmediate()
         {
             StopAllPendingCoroutines();
+            CancelPendingRequest();
             isDialogueOpen = false;
             isReferenceOpen = false;
             isVoiceHolding = false;
+            isAwaitingResponse = false;
 
             if (interactPromptRoot != null) interactPromptRoot.SetActive(false);
             if (referenceWindowRoot != null) referenceWindowRoot.SetActive(false);
             if (dialoguePanelRoot != null) dialoguePanelRoot.SetActive(false);
-            if (colophonPanelRoot != null) colophonPanelRoot.SetActive(false);
-            if (colophonToastText != null) colophonToastText.text = string.Empty;
+        }
+
+        public void ResetAndHideAll()
+        {
+            HideAllPanelsImmediate();
+            currentHotspot = null;
+            currentEmotion = initialEmotion;
+            currentResolution = 0;
+            currentRound = 0;
+            lastPlayerUtterance = null;
+            turnHistory.Clear();
+
+            if (playerInputField != null) playerInputField.text = string.Empty;
+            if (duplicateNoticeText != null) duplicateNoticeText.text = string.Empty;
+            if (dialogueJsonDebugText != null) dialogueJsonDebugText.text = string.Empty;
+            RefreshBarsAndRound();
         }
 
         public void UpdateProximityPrompt(bool visible, string npcName)
@@ -227,28 +238,33 @@ namespace QingmingTransitionDemo
             {
                 return;
             }
-
-            if (finishDelayRoutine != null)
+            if (aiService == null)
             {
-                StopCoroutine(finishDelayRoutine);
-                finishDelayRoutine = null;
+                aiService = new MockAIDialogueService();
             }
+
+            StopAllPendingCoroutines();
+            CancelPendingRequest();
 
             currentHotspot = hotspot;
             currentEmotion = initialEmotion;
             currentResolution = 0;
             currentRound = 0;
+            lastPlayerUtterance = null;
+            turnHistory.Clear();
             isDialogueOpen = true;
             isVoiceHolding = false;
+            isAwaitingResponse = false;
 
             if (interactPromptRoot != null) interactPromptRoot.SetActive(false);
             if (dialoguePanelRoot != null) dialoguePanelRoot.SetActive(true);
             if (playerInputField != null) playerInputField.text = string.Empty;
-            if (voiceSimLabel != null) voiceSimLabel.text = "按住空格模拟语音";
+            if (duplicateNoticeText != null) duplicateNoticeText.text = string.Empty;
+            if (voiceSimLabel != null) voiceSimLabel.text = "模拟语音输入 (按住空格)";
 
             SetReferenceContent(hotspot);
 
-            currentOptions = CrisisDialogueMockService.GetStrategyOptions(hotspot.HotspotId);
+            currentOptions = aiService.GetStrategyBubbles(hotspot.CaseConfig);
             if (strategyButtons != null && strategyButtonLabels != null)
             {
                 for (int i = 0; i < strategyButtons.Length; i++)
@@ -272,7 +288,10 @@ namespace QingmingTransitionDemo
             }
             if (dialogueReplyText != null)
             {
-                dialogueReplyText.text = CrisisDialogueMockService.GetOpeningLine(hotspot.HotspotId);
+                string opening = hotspot.CaseConfig != null && !string.IsNullOrWhiteSpace(hotspot.CaseConfig.openingLine)
+                    ? hotspot.CaseConfig.openingLine
+                    : "客官来得正好，眼下危急，可有良策？";
+                dialogueReplyText.text = opening;
             }
             if (dialogueEmotionStateText != null)
             {
@@ -280,7 +299,8 @@ namespace QingmingTransitionDemo
             }
             if (dialogueJsonDebugText != null)
             {
-                dialogueJsonDebugText.text = "JSON 协议已就绪（本地模拟后端，可一键替换真实 LLM）";
+                dialogueJsonDebugText.text =
+                    $"IAIDialogueService 已就绪（超时：STT {aiService.Timeouts.sttTimeout:0}s / LLM {aiService.Timeouts.llmTimeout:0}s / TTS {aiService.Timeouts.ttsTimeout:0}s，不重试）";
             }
 
             SetInputsInteractable(true);
@@ -294,13 +314,11 @@ namespace QingmingTransitionDemo
             {
                 return;
             }
-            if (finishDelayRoutine != null)
-            {
-                StopCoroutine(finishDelayRoutine);
-                finishDelayRoutine = null;
-            }
+            StopAllPendingCoroutines();
+            CancelPendingRequest();
             isDialogueOpen = false;
             isVoiceHolding = false;
+            isAwaitingResponse = false;
             if (dialoguePanelRoot != null) dialoguePanelRoot.SetActive(false);
             OnDialogueClosedByPlayer?.Invoke();
         }
@@ -308,19 +326,17 @@ namespace QingmingTransitionDemo
         private void HandleStrategyClicked(int index)
         {
             QingmingInputBridge.ClearSelectedUI();
-            if (!isDialogueOpen || currentHotspot == null || currentOptions == null || index < 0 || index >= currentOptions.Length)
+            if (!isDialogueOpen || isAwaitingResponse || currentHotspot == null || currentOptions == null || index < 0 || index >= currentOptions.Length)
             {
                 return;
             }
-
-            StrategyOption opt = currentOptions[index];
-            ProcessTurn(opt.utterance, opt);
+            SubmitPlayerUtterance(currentOptions[index].utterance);
         }
 
         private void HandleSubmitText()
         {
             QingmingInputBridge.ClearSelectedUI();
-            if (!isDialogueOpen || currentHotspot == null || playerInputField == null)
+            if (!isDialogueOpen || isAwaitingResponse || currentHotspot == null || playerInputField == null)
             {
                 return;
             }
@@ -330,25 +346,126 @@ namespace QingmingTransitionDemo
                 return;
             }
             playerInputField.text = string.Empty;
-            ProcessTurn(text, null);
+            SubmitPlayerUtterance(text);
         }
 
         private void HandleSimulatedVoiceClick()
         {
             QingmingInputBridge.ClearSelectedUI();
-            if (!isDialogueOpen || currentHotspot == null)
+            if (!isDialogueOpen || isAwaitingResponse || currentHotspot == null)
             {
                 return;
             }
-            string spoken = CrisisDialogueMockService.BuildSimulatedVoiceUtterance(currentHotspot.HotspotId, currentRound + 1);
-            ProcessTurn(spoken, null);
+            string spoken = aiService.BuildSimulatedVoiceUtterance(currentHotspot.CaseConfig, currentRound + 1);
+            SubmitPlayerUtterance(spoken);
         }
 
-        private void ProcessTurn(string utterance, StrategyOption? explicitOpt)
+        private void SubmitPlayerUtterance(string utterance)
         {
+            if (turnRoutine != null) StopCoroutine(turnRoutine);
+            turnRoutine = StartCoroutine(ProcessTurnCoroutine(utterance));
+        }
+
+        private IEnumerator ProcessTurnCoroutine(string utterance)
+        {
+            isAwaitingResponse = true;
+            SetInputsInteractable(false);
             currentRound++;
-            NpcDialogueResponseJson res = CrisisDialogueMockService.EvaluateTurn(
-                currentHotspot.HotspotId, utterance, currentEmotion, currentResolution, explicitOpt);
+
+            string cleanText = (utterance ?? string.Empty).Trim();
+            bool isDuplicate = ScoreEvaluator.IsDuplicateOrTooSimilar(lastPlayerUtterance, cleanText);
+            bool usedFallback = false;
+
+            if (duplicateNoticeText != null)
+            {
+                duplicateNoticeText.text = string.Empty;
+            }
+
+            CrisisCaseConfig cfg = currentHotspot != null ? currentHotspot.CaseConfig : null;
+            DialogueTurnResponse res = null;
+
+            CancelPendingRequest();
+            activeRequestCts = new CancellationTokenSource();
+            float llmTimeout = aiService.Timeouts.llmTimeout > 0f ? aiService.Timeouts.llmTimeout : 5f;
+            Task<DialogueTurnResponse> reqTask = null;
+
+            try
+            {
+                reqTask = aiService.SendPlayerInput(
+                    cfg,
+                    cleanText,
+                    currentEmotion,
+                    currentResolution,
+                    currentRound,
+                    turnHistory,
+                    activeRequestCts.Token);
+            }
+            catch
+            {
+                usedFallback = true;
+            }
+
+            if (reqTask != null)
+            {
+                float elapsed = 0f;
+                while (!reqTask.IsCompleted && elapsed < llmTimeout)
+                {
+                    elapsed += Mathf.Min(Time.unscaledDeltaTime, MaxFrameDt);
+                    yield return null;
+                }
+
+                if (reqTask.IsCompleted && !reqTask.IsFaulted && !reqTask.IsCanceled && reqTask.Result != null)
+                {
+                    res = reqTask.Result;
+                }
+                else
+                {
+                    usedFallback = true;
+                    try { activeRequestCts.Cancel(); } catch { }
+                }
+            }
+
+            if (activeRequestCts != null)
+            {
+                activeRequestCts.Dispose();
+                activeRequestCts = null;
+            }
+
+            if (res == null)
+            {
+                usedFallback = true;
+                res = MockAIDialogueService.BuildFallbackTurnResponse(cfg, currentResolution, currentRound);
+            }
+
+            res.ClampScores();
+
+            if (isDuplicate)
+            {
+                // Anti-farming rule: duplicate/near-duplicate adjacent turn yields 0 resolution and is excluded from scoring.
+                res.resolution_delta = 0;
+                res.is_resolved = false;
+                if (duplicateNoticeText != null)
+                {
+                    duplicateNoticeText.text = "提示：与上一轮措辞相近，本次不计化解进度与评分，请换一种思路劝说。";
+                }
+            }
+            else
+            {
+                lastPlayerUtterance = cleanText;
+                if (usedFallback && duplicateNoticeText != null)
+                {
+                    duplicateNoticeText.text = "提示：对话服务超时，已快速切换至本地精编应对。";
+                }
+            }
+
+            turnHistory.Add(new DialogueTurnRecord
+            {
+                roundIndex = currentRound,
+                playerText = cleanText,
+                response = res,
+                isDuplicate = isDuplicate,
+                usedFallback = usedFallback
+            });
 
             currentEmotion = Mathf.Clamp(currentEmotion + res.emotion_delta, 0, 100);
             currentResolution = Mathf.Clamp(currentResolution + res.resolution_delta, 0, 100);
@@ -365,45 +482,68 @@ namespace QingmingTransitionDemo
             {
                 string signE = res.emotion_delta >= 0 ? "+" : "";
                 string signR = res.resolution_delta >= 0 ? "+" : "";
+                string dupTag = isDuplicate ? " [DUP]" : (usedFallback ? " [FALLBACK]" : string.Empty);
                 dialogueJsonDebugText.text =
-                    $"JSON 驱动 | emo: {signE}{res.emotion_delta}  res: {signR}{res.resolution_delta}  anim: {res.animation_trigger}  resolved: {res.is_resolved}";
+                    $"JSON{dupTag} | emo:{signE}{res.emotion_delta}  res:{signR}{res.resolution_delta}  礼:{res.score_etiquette} 共:{res.score_empathy} 策:{res.score_actionability}  anim:{res.animation_trigger}  resolved:{res.is_resolved}";
             }
 
-            if (currentHotspot.NpcTarget != null)
+            if (currentHotspot != null && currentHotspot.NpcTarget != null)
             {
                 if (gestureRoutine != null) StopCoroutine(gestureRoutine);
-                gestureRoutine = StartCoroutine(CrisisDialogueMockService.PlayNpcMicroGesture(currentHotspot.NpcTarget, res.animation_trigger));
+                gestureRoutine = StartCoroutine(MockAIDialogueService.PlayNpcMicroGesture(
+                    currentHotspot.NpcTarget,
+                    currentHotspot.NpcBaseLocalPos,
+                    currentHotspot.NpcBaseLocalRot,
+                    res.animation_trigger));
             }
 
             RefreshBarsAndRound();
 
-            bool resolved = res.is_resolved || currentResolution >= 100;
-            bool failedOut = currentEmotion <= 0 || currentRound >= maxRounds;
+            bool resolved = !isDuplicate && (res.is_resolved || currentResolution >= 100);
+            bool failedOut = !resolved && (currentEmotion <= 0 || currentRound >= maxRounds);
 
             if (resolved || failedOut)
             {
-                SetInputsInteractable(false);
-                if (dialogueReplyText != null && !resolved && failedOut)
+                if (dialogueReplyText != null)
                 {
-                    dialogueReplyText.text = res.npc_reply + "\n（本轮暂未平息，即将退卷并保留题跋复盘…）";
+                    dialogueReplyText.text = resolved
+                        ? res.npc_reply + "\n（危机已化解！即将退卷见证画作由危转安…）"
+                        : res.npc_reply + "\n（本轮暂未平息，即将退卷并在题跋中保留复盘…）";
                 }
-                else if (dialogueReplyText != null && resolved)
+
+                CaseSessionRecord sessionRecord = new CaseSessionRecord
                 {
-                    dialogueReplyText.text = res.npc_reply + "\n（危机已化解！即将退卷见证画作由危转安…）";
-                }
+                    caseId = cfg != null ? cfg.caseId : (currentHotspot != null ? currentHotspot.HotspotId : string.Empty),
+                    caseTitle = cfg != null ? cfg.title : (currentHotspot != null ? currentHotspot.Title : string.Empty),
+                    isCompleted = true,
+                    isResolved = resolved,
+                    endReason = resolved ? "已平息" : "暂未平息",
+                    finalEmotion = currentEmotion,
+                    finalResolution = currentResolution,
+                    roundsUsed = currentRound,
+                    turns = new List<DialogueTurnRecord>(turnHistory)
+                };
 
                 if (finishDelayRoutine != null) StopCoroutine(finishDelayRoutine);
-                finishDelayRoutine = StartCoroutine(FinishMediationAfterDelay(resolved));
+                finishDelayRoutine = StartCoroutine(FinishMediationAfterDelay(sessionRecord));
             }
+            else
+            {
+                isAwaitingResponse = false;
+                SetInputsInteractable(true);
+            }
+
+            turnRoutine = null;
         }
 
-        private IEnumerator FinishMediationAfterDelay(bool resolved)
+        private IEnumerator FinishMediationAfterDelay(CaseSessionRecord sessionRecord)
         {
             yield return new WaitForSecondsRealtime(autoExitDelayOnFinish);
             isDialogueOpen = false;
+            isAwaitingResponse = false;
             if (dialoguePanelRoot != null) dialoguePanelRoot.SetActive(false);
             finishDelayRoutine = null;
-            OnMediationFinished?.Invoke(resolved, currentEmotion, currentRound);
+            OnMediationFinished?.Invoke(sessionRecord);
         }
 
         private void SetInputsInteractable(bool interactable)
@@ -444,169 +584,21 @@ namespace QingmingTransitionDemo
             }
         }
 
-        public void ShowColophon(List<ScrollHotspotItem> hotspots)
+        private void CancelPendingRequest()
         {
-            int resolvedCount = 0;
-            int totalEmotion = 0;
-            int totalRounds = 0;
-            List<string> titles = new List<string>();
-
-            if (hotspots != null)
+            if (activeRequestCts != null)
             {
-                for (int i = 0; i < hotspots.Count; i++)
-                {
-                    if (hotspots[i] != null && hotspots[i].IsResolved)
-                    {
-                        resolvedCount++;
-                        totalEmotion += hotspots[i].LastEmotionScore;
-                        totalRounds += Mathf.Max(1, hotspots[i].LastRoundsUsed);
-                        titles.Add(hotspots[i].Title);
-                    }
-                }
+                try { activeRequestCts.Cancel(); } catch { }
+                activeRequestCts.Dispose();
+                activeRequestCts = null;
             }
-
-            string rank = resolvedCount >= 3 ? "神品"
-                : resolvedCount == 2 ? "妙品"
-                : "逸品";
-
-            string[] phrases;
-            if (resolvedCount >= 3)
-            {
-                phrases = new[]
-                {
-                    "虹桥遗事卷尾题跋",
-                    "观者入画平定三危",
-                    "船桅放平漕舟顺渡",
-                    "轿马相让桥面有序",
-                    "坡车稳驻行商安然",
-                    "礼法得宜辞气从容",
-                    "岁在清明谨志此卷"
-                };
-            }
-            else if (resolvedCount > 0)
-            {
-                phrases = new[]
-                {
-                    "虹桥遗事卷尾题跋",
-                    $"入画解危凡{resolvedCount}处",
-                    string.Join("与", titles.ToArray()) + "已安",
-                    "缓急有度尚可再进",
-                    "余处危局待君续写"
-                };
-            }
-            else
-            {
-                phrases = new[]
-                {
-                    "虹桥遗事卷尾题跋",
-                    "初览长卷暂未平息",
-                    "不妨顺应宋人礼俗",
-                    "缓言递阶再入画中"
-                };
-            }
-
-            if (colophonPanelRoot != null)
-            {
-                colophonPanelRoot.SetActive(true);
-            }
-            if (colophonVerticalText != null)
-            {
-                colophonVerticalText.text = ChineseFontHelper.FormatVerticalClassicalText(phrases, 10);
-            }
-            if (colophonSealCharText != null)
-            {
-                colophonSealCharText.text = rank;
-            }
-            if (colophonSummaryText != null)
-            {
-                int avgEmo = resolvedCount > 0 ? Mathf.RoundToInt((float)totalEmotion / resolvedCount) : 40;
-                colophonSummaryText.text = $"已平险情：{resolvedCount}/3   ·   均和情绪：{avgEmo}   ·   累计轮次：{totalRounds}";
-            }
-            if (colophonToastText != null)
-            {
-                colophonToastText.text = string.Empty;
-            }
-
-            if (colophonSealRoot != null)
-            {
-                if (sealPopRoutine != null) StopCoroutine(sealPopRoutine);
-                sealPopRoutine = StartCoroutine(PopColophonSealRoutine());
-            }
-        }
-
-        private IEnumerator PopColophonSealRoutine()
-        {
-            colophonSealRoot.SetActive(true);
-            colophonSealRoot.transform.localScale = Vector3.one * 2.1f;
-            yield return new WaitForSecondsRealtime(0.22f);
-            OnSealStamped?.Invoke();
-
-            float duration = 0.30f;
-            float elapsed = 0f;
-            while (elapsed < duration)
-            {
-                elapsed += Mathf.Min(Time.unscaledDeltaTime, MaxFrameDt);
-                float t = Mathf.Clamp01(elapsed / duration);
-                float s = t < 0.65f ? Mathf.Lerp(2.1f, 0.92f, t / 0.65f) : Mathf.Lerp(0.92f, 1.0f, (t - 0.65f) / 0.35f);
-                colophonSealRoot.transform.localScale = Vector3.one * s;
-                yield return null;
-            }
-            colophonSealRoot.transform.localScale = Vector3.one;
-            sealPopRoutine = null;
-        }
-
-        public void HideColophon()
-        {
-            QingmingInputBridge.ClearSelectedUI();
-            if (colophonPanelRoot != null)
-            {
-                colophonPanelRoot.SetActive(false);
-            }
-        }
-
-        private void CaptureAndSaveSouvenir()
-        {
-            QingmingInputBridge.ClearSelectedUI();
-            string fileName = $"Qingming_Colophon_{DateTime.Now:yyyyMMdd_HHmmss}.png";
-            string fullPath = Path.Combine(Application.persistentDataPath, fileName);
-            ScreenCapture.CaptureScreenshot(fullPath);
-
-            if (toastRoutine != null) StopCoroutine(toastRoutine);
-            toastRoutine = StartCoroutine(ShowToastRoutine($"已保存纪念长图：{fileName}"));
-        }
-
-        private IEnumerator ShowToastRoutine(string message)
-        {
-            if (colophonToastText != null)
-            {
-                colophonToastText.text = message;
-            }
-            yield return new WaitForSecondsRealtime(3.2f);
-            if (colophonToastText != null)
-            {
-                colophonToastText.text = string.Empty;
-            }
-            toastRoutine = null;
-        }
-
-        private void HandleColophonContinue()
-        {
-            HideColophon();
-            OnColophonContinueRequested?.Invoke();
-        }
-
-        private void HandleColophonReplay()
-        {
-            HideColophon();
-            OnColophonReplayRequested?.Invoke();
         }
 
         private void StopAllPendingCoroutines()
         {
+            if (turnRoutine != null) { StopCoroutine(turnRoutine); turnRoutine = null; }
             if (gestureRoutine != null) { StopCoroutine(gestureRoutine); gestureRoutine = null; }
             if (finishDelayRoutine != null) { StopCoroutine(finishDelayRoutine); finishDelayRoutine = null; }
-            if (sealPopRoutine != null) { StopCoroutine(sealPopRoutine); sealPopRoutine = null; }
-            if (toastRoutine != null) { StopCoroutine(toastRoutine); toastRoutine = null; }
         }
     }
 }

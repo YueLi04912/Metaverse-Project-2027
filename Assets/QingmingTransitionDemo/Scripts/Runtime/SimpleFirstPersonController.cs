@@ -315,10 +315,15 @@ namespace QingmingTransitionDemo
 
         public void SetControlEnabled(bool enabledState)
         {
+            if (characterController == null)
+            {
+                characterController = GetComponent<CharacterController>();
+            }
             controlEnabled = enabledState;
             if (!enabledState)
             {
                 verticalVelocity = 0f;
+                headBobTimer = 0f;
             }
         }
 
