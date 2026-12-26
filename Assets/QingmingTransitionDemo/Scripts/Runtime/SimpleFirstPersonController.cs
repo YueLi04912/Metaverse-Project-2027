@@ -26,6 +26,8 @@ namespace QingmingTransitionDemo
         [SerializeField] private float eyeHeight = 1.6f;
         [SerializeField] private float minPitch = -70f;
         [SerializeField] private float maxPitch = 75f;
+        [SerializeField] private float controllerSkinWidth = 0.02f;
+        [SerializeField] private int mouseLookIgnoreFramesAfterEnable = 3;
 
         [Header("轻微呼吸脚步起伏（可开关）")]
         [SerializeField] private bool enableHeadBob = true;
@@ -39,6 +41,8 @@ namespace QingmingTransitionDemo
         private bool controlEnabled;
         private bool isCursorLocked;
         private bool temporaryCursorUnlock;
+        private bool cursorStateInitialized;
+        private int skipMouseLookFrames;
         private float currentYaw;
         private float currentPitch;
         private float targetYaw;
@@ -56,6 +60,7 @@ namespace QingmingTransitionDemo
             characterController = GetComponent<CharacterController>();
             characterController.slopeLimit = 50f;
             characterController.stepOffset = 0.45f;
+            characterController.skinWidth = Mathf.Clamp(controllerSkinWidth, 0.01f, Mathf.Max(0.01f, characterController.radius * 0.1f));
 
             if (cameraPivot != null)
             {
@@ -86,6 +91,12 @@ namespace QingmingTransitionDemo
 
         private void UpdateMouseLook()
         {
+            if (skipMouseLookFrames > 0)
+            {
+                skipMouseLookFrames--;
+                return;
+            }
+
             Vector2 delta = QingmingInputBridge.GetMouseDelta() * mouseSensitivity;
             targetYaw += delta.x;
             targetPitch = Mathf.Clamp(targetPitch - delta.y, minPitch, maxPitch);
@@ -159,7 +170,25 @@ namespace QingmingTransitionDemo
 
             if (spawnPoint != null)
             {
-                transform.position = spawnPoint.position;
+                Vector3 spawnPos = spawnPoint.position;
+                float r = Mathf.Max(0.05f, characterController.radius);
+                float skin = Mathf.Max(0.01f, characterController.skinWidth);
+                float castRadius = r + skin;
+                // Place bottom hemisphere exact at PhysX resting height (flat ground AND sloped bridge deck seams)
+                // so the first CharacterController.Move() frame produces zero upward snap.
+                Vector3 castOrigin = new Vector3(spawnPos.x, spawnPos.y + castRadius + 0.5f, spawnPos.z);
+                if (Physics.SphereCast(castOrigin, castRadius, Vector3.down, out RaycastHit hit, 1.2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                    && hit.normal.y > 0.5f)
+                {
+                    float restingCenterY = castOrigin.y - hit.distance;
+                    float bottomOffset = characterController.center.y - characterController.height * 0.5f + r;
+                    spawnPos.y = restingCenterY - bottomOffset;
+                }
+                else
+                {
+                    spawnPos.y += skin;
+                }
+                transform.position = spawnPos;
                 targetYaw = spawnPoint.eulerAngles.y;
                 targetPitch = 0f;
             }
@@ -195,6 +224,8 @@ namespace QingmingTransitionDemo
 
             verticalVelocity = 0f;
             headBobTimer = 0f;
+            skipMouseLookFrames = mouseLookIgnoreFramesAfterEnable;
+            Physics.SyncTransforms();
             characterController.enabled = prevEnabled;
         }
 
@@ -319,8 +350,15 @@ namespace QingmingTransitionDemo
             {
                 characterController = GetComponent<CharacterController>();
             }
+            bool wasEnabled = controlEnabled;
             controlEnabled = enabledState;
-            if (!enabledState)
+            if (enabledState && !wasEnabled)
+            {
+                skipMouseLookFrames = Mathf.Max(skipMouseLookFrames, mouseLookIgnoreFramesAfterEnable);
+                verticalVelocity = 0f;
+                headBobTimer = 0f;
+            }
+            else if (!enabledState)
             {
                 verticalVelocity = 0f;
                 headBobTimer = 0f;
@@ -334,13 +372,27 @@ namespace QingmingTransitionDemo
                 return;
             }
             temporaryCursorUnlock = unlocked;
+            if (!unlocked && isCursorLocked)
+            {
+                skipMouseLookFrames = Mathf.Max(skipMouseLookFrames, mouseLookIgnoreFramesAfterEnable);
+            }
             ApplyCursorState();
         }
 
         public void SetCursorLocked(bool locked)
         {
+            if (cursorStateInitialized && isCursorLocked == locked && !temporaryCursorUnlock)
+            {
+                return;
+            }
+            bool lockingNow = locked && (!isCursorLocked || temporaryCursorUnlock);
             isCursorLocked = locked;
             temporaryCursorUnlock = false;
+            cursorStateInitialized = true;
+            if (lockingNow)
+            {
+                skipMouseLookFrames = Mathf.Max(skipMouseLookFrames, mouseLookIgnoreFramesAfterEnable);
+            }
             ApplyCursorState();
         }
 

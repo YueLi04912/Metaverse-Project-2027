@@ -270,6 +270,7 @@ namespace QingmingTransitionDemo.EditorTools
             cc.center = new Vector3(0f, 0.875f, 0f);
             cc.slopeLimit = 50f;
             cc.stepOffset = 0.45f;
+            cc.skinWidth = 0.02f;
             SimpleFirstPersonController fpsController = playerRig.AddComponent<SimpleFirstPersonController>();
 
             GameObject cameraPivot = new GameObject("CameraPivot");
