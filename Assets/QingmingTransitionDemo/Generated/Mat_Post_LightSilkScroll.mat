@@ -1,0 +1,52 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Mat_Post_LightSilkScroll
+  m_Shader: {fileID: 4800000, guid: d551535067f7a8940920f4e2f604874e, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _SilkGrainTex:
+        m_Texture: {fileID: 2800000, guid: de6c82b37b2226e46ab3b626e695985a, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _DepthSensitivity: 18
+    - _FadeDistance: 60
+    - _NormalSensitivity: 2.6
+    - _OutlineOpacity: 0.72
+    - _OutlineThickness: 1.25
+    - _PainterlySoften: 0.88
+    - _PaperWashStrength: 0.24
+    - _PigmentFlatten: 0.42
+    - _ScrollDesaturate: 0.34
+    - _ShadowLiftStrength: 0.2
+    - _SilkGrainStrength: 0.24
+    - _SilkGrainTiling: 5
+    - _SoftenRadius: 4.5
+    - _ToneSteps: 7
+    m_Colors:
+    - _OutlineColor: {r: 0.18, g: 0.14, b: 0.1, a: 1}
+    - _ShadowCeladonTint: {r: 0.9, g: 0.94, b: 0.92, a: 1}
+    - _ShadowLiftColor: {r: 0.2, g: 0.17, b: 0.14, a: 1}
+    - _WarmPaperTint: {r: 0.95, g: 0.89, b: 0.76, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1
